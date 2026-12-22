@@ -40,4 +40,4 @@ Prüfe jeden Punkt mit einem Test, der die ID im Namen trägt. Wo kein automatis
 
 ## Nachweis
 
-Führe `npm run check` aus und zeige die Ausgabe. Zeige je einen Screenshot der Liste und der Fehlermeldung. Wenn du keinen Browser steuern kannst, sag das und beschreibe, was von Hand zu prüfen ist.
+Führe `npm run check` aus und zeige die Ausgabe. Die Browser-Tests laufen mit Playwright darin mit. Zeige je einen Screenshot der Liste und der Fehlermeldung.

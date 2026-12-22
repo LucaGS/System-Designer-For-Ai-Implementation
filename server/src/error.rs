@@ -3,7 +3,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use serde_json::json;
+use serde_json::{Value, json};
 
 pub enum ApiError {
     Unauthorized,
@@ -22,6 +22,11 @@ pub enum ApiError {
     Conflict,
     InvalidDocument(String),
     Import(importer::github::Error),
+    /// The server has no API key.
+    AiMissing,
+    AiLimit,
+    AiTooLarge(&'static str),
+    Ai(&'static str),
     Internal(sqlx::Error),
 }
 
@@ -31,8 +36,13 @@ impl From<sqlx::Error> for ApiError {
     }
 }
 
-impl IntoResponse for ApiError {
-    fn into_response(self) -> Response {
+impl ApiError {
+    /// What the browser gets, also when an error happens in the middle of a stream.
+    pub fn body(self) -> Value {
+        self.into_parts().1
+    }
+
+    fn into_parts(self) -> (StatusCode, Value) {
         let (status, code, message) = match self {
             Self::Unauthorized => (
                 StatusCode::UNAUTHORIZED,
@@ -119,6 +129,22 @@ impl IntoResponse for ApiError {
                 };
                 (status, "import_failed", error.to_string())
             }
+            Self::AiMissing => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "ai_missing",
+                "Die KI ist auf diesem Server nicht eingerichtet.".into(),
+            ),
+            Self::AiLimit => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "ai_limit",
+                "Du hast die Zahl der KI-Anfragen für 24 Stunden erreicht.".into(),
+            ),
+            Self::AiTooLarge(message) => (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "ai_too_large",
+                message.into(),
+            ),
+            Self::Ai(message) => (StatusCode::BAD_GATEWAY, "ai_failed", message.into()),
             Self::Internal(error) => {
                 tracing::error!(%error, "database error");
                 (
@@ -128,7 +154,16 @@ impl IntoResponse for ApiError {
                 )
             }
         };
-        let body = json!({ "error": { "code": code, "message": message } });
+        (
+            status,
+            json!({ "error": { "code": code, "message": message } }),
+        )
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let (status, body) = self.into_parts();
         (status, Json(body)).into_response()
     }
 }

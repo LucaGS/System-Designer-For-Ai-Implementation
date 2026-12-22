@@ -8,7 +8,7 @@ use importer::{
     source::Limits,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sqlx::{FromRow, types::Json as Jsonb};
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -16,6 +16,7 @@ use uuid::Uuid;
 use crate::{
     AppState,
     auth::User,
+    engine::Failure,
     error::ApiError,
     sharing::{self, Access},
 };
@@ -23,7 +24,7 @@ use crate::{
 #[derive(Serialize, FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct Summary {
-    id: Uuid,
+    pub id: Uuid,
     name: String,
     #[serde(with = "time::serde::rfc3339")]
     updated_at: OffsetDateTime,
@@ -67,14 +68,33 @@ pub struct Imported {
 
 #[derive(Serialize)]
 pub struct Saved {
-    id: Uuid,
+    pub id: Uuid,
     version: i64,
 }
+
+#[derive(Serialize)]
+pub struct Version {
+    version: i64,
+}
+
+/// What became of a call from an AI.
+pub enum Change {
+    Done(Value),
+    /// The AI made a mistake. The text says which.
+    Refused(String),
+}
+
+/// How often a change is tried again when someone else saves at the same time.
+const ATTEMPTS: usize = 5;
 
 pub async fn list(
     State(state): State<AppState>,
     Extension(user): Extension<User>,
 ) -> Result<Json<Vec<Summary>>, ApiError> {
+    Ok(Json(summaries(&state, &user).await?))
+}
+
+pub async fn summaries(state: &AppState, user: &User) -> Result<Vec<Summary>, ApiError> {
     let designs = sqlx::query_as(
         "select designs.id, document #>> '{project,name}' as name, updated_at, users.name as owner,
                 coalesce(role, 'owner') as access, public_token is not null as public
@@ -87,7 +107,7 @@ pub async fn list(
     .bind(user.id)
     .fetch_all(&state.pool)
     .await?;
-    Ok(Json(designs))
+    Ok(designs)
 }
 
 pub async fn create(
@@ -128,7 +148,25 @@ pub async fn import(
     Ok((StatusCode::CREATED, Json(imported)))
 }
 
-async fn insert(state: &AppState, owner: Uuid, document: Value) -> Result<Saved, ApiError> {
+/// The same as `emptyDesign` in web/src/lib/model.ts.
+pub fn empty(name: &str) -> Value {
+    json!({
+        "schemaVersion": 2,
+        "counters": {},
+        "project": {
+            "name": name, "goal": "", "audience": "", "nonGoals": [], "stack": [], "language": "de",
+        },
+        "requirements": [],
+        "elements": [],
+        "relations": [],
+        "decisions": [],
+        "questions": [],
+        "tasks": [],
+        "views": [],
+    })
+}
+
+pub async fn insert(state: &AppState, owner: Uuid, document: Value) -> Result<Saved, ApiError> {
     validate(state, &document)?;
     let (id, version) = sqlx::query_as(
         "insert into designs (owner_id, document) values ($1, $2) returning id, version",
@@ -159,6 +197,63 @@ pub async fn read(
     }))
 }
 
+/// Tells an open editor whether someone else has changed the design.
+pub async fn version(
+    State(state): State<AppState>,
+    Extension(user): Extension<User>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Version>, ApiError> {
+    sharing::require(&state, &user, id, Access::Viewer).await?;
+    let version = sqlx::query_scalar("select version from designs where id = $1")
+        .bind(id)
+        .fetch_optional(&state.pool)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    Ok(Json(Version { version }))
+}
+
+/// Runs a tool on the stored design and saves what it changed.
+pub async fn call_tool(
+    state: &AppState,
+    user: &User,
+    id: Uuid,
+    name: &str,
+    args: &Value,
+) -> Result<Change, ApiError> {
+    let changes = state
+        .engine
+        .tools()
+        .iter()
+        .any(|tool| tool.name == name && !tool.read_only);
+    let needed = if changes {
+        Access::Editor
+    } else {
+        Access::Viewer
+    };
+    sharing::require(state, user, id, needed).await?;
+    for _ in 0..ATTEMPTS {
+        let (version, Jsonb(document)): (i64, Jsonb<Value>) =
+            sqlx::query_as("select version, document from designs where id = $1")
+                .bind(id)
+                .fetch_optional(&state.pool)
+                .await?
+                .ok_or(ApiError::NotFound)?;
+        let outcome = match state.engine.call(&document, name, args).await {
+            Ok(outcome) => outcome,
+            Err(Failure(message)) => return Ok(Change::Refused(message)),
+        };
+        let Some(design) = outcome.design else {
+            return Ok(Change::Done(outcome.result));
+        };
+        match save(state, id, version, design).await {
+            Ok(_) => return Ok(Change::Done(outcome.result)),
+            Err(ApiError::Conflict) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Err(ApiError::Conflict)
+}
+
 pub async fn update(
     State(state): State<AppState>,
     Extension(user): Extension<User>,
@@ -166,18 +261,27 @@ pub async fn update(
     Json(body): Json<Update>,
 ) -> Result<Json<Saved>, ApiError> {
     sharing::require(&state, &user, id, Access::Editor).await?;
-    validate(&state, &body.document)?;
+    Ok(Json(save(&state, id, body.version, body.document).await?))
+}
+
+async fn save(
+    state: &AppState,
+    id: Uuid,
+    version: i64,
+    document: Value,
+) -> Result<Saved, ApiError> {
+    validate(state, &document)?;
     let version = sqlx::query_scalar(
         "update designs set document = $3, version = version + 1, updated_at = now()
          where id = $1 and version = $2 returning version",
     )
     .bind(id)
-    .bind(body.version)
-    .bind(Jsonb(body.document))
+    .bind(version)
+    .bind(Jsonb(document))
     .fetch_optional(&state.pool)
     .await?
     .ok_or(ApiError::Conflict)?;
-    Ok(Json(Saved { id, version }))
+    Ok(Saved { id, version })
 }
 
 pub async fn delete(
@@ -193,7 +297,7 @@ pub async fn delete(
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn validate(state: &AppState, document: &Value) -> Result<(), ApiError> {
+pub fn validate(state: &AppState, document: &Value) -> Result<(), ApiError> {
     state
         .schema
         .validate(document)

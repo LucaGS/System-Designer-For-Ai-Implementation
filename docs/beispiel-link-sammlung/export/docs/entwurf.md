@@ -3,15 +3,15 @@
 - **Ziel:** Links an einem Ort speichern und in Sekunden wiederfinden.
 - **Für wen:** Eine einzelne Person auf dem eigenen Rechner.
 - **Nicht enthalten:** Anmeldung, Browser-Erweiterung, Bearbeiten und Löschen von Links.
-- **Stack:** Node.js 22, TypeScript, Hono, better-sqlite3, Vitest.
+- **Stack:** Node.js 22, TypeScript, Hono, better-sqlite3, Vitest, Playwright.
 
 ## Anforderungen
 
 ### REQ-1 Links speichern
 
 - **AC-1.1** Ein Link mit gültiger http- oder https-URL und Titel wird gespeichert und steht danach oben in der Liste.
-- **AC-1.2** Bei ungültiger URL oder leerem Titel wird nichts gespeichert, und die Antwort nennt den Grund.
-- **AC-1.3** Dieselbe URL lässt sich nicht zweimal speichern.
+- **AC-1.2** `ftp://example.com`, `kein-link` und ein Titel aus Leerzeichen ergeben jeweils `400 invalid_input`, und es wird nichts gespeichert.
+- **AC-1.3** Dieselbe URL lässt sich nicht zweimal speichern: `https://example.com` und danach `https://example.com/` ergeben `201` und `409 duplicate_url`.
 
 ### REQ-2 Mit Tags ordnen
 

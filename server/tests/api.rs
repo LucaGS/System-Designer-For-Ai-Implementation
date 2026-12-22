@@ -1,14 +1,19 @@
-use std::path::Path;
+use std::{
+    path::Path,
+    sync::{Arc, Mutex},
+};
 
 use axum::{
-    Router,
+    Json, Router,
     body::Body,
     http::{Request, StatusCode, header},
+    routing::post,
 };
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
-use server::{AppState, ensure_admin_password, router};
+use server::{AppState, Assistant, Engine, ensure_admin_password, router};
 use sqlx::PgPool;
+use tokio::net::TcpListener;
 use tower::ServiceExt;
 
 const PASSWORD: &str = "correct horse battery";
@@ -21,9 +26,87 @@ struct Client {
 impl Client {
     fn anonymous(pool: PgPool) -> Self {
         Self {
-            app: router(AppState::new(pool, true), Path::new("missing")),
+            app: router(AppState::new(pool, true, engine()), Path::new("missing")),
             cookie: String::new(),
         }
+    }
+
+    /// Like `signed_in`, for a server whose AI is a fake that gives these answers.
+    async fn with_ai(pool: PgPool, limit: i64, answers: Vec<Value>) -> (Self, FakeGemini) {
+        ensure_admin_password(&pool, Some(PASSWORD)).await.unwrap();
+        let gemini = FakeGemini::start(answers).await;
+        let assistant =
+            Assistant::new("key".into(), "model".into(), gemini.url.clone(), limit).unwrap();
+        let state = AppState::new(pool, true, engine()).with_assistant(Some(assistant));
+        let mut client = Self {
+            app: router(state, Path::new("missing")),
+            cookie: String::new(),
+        };
+        assert_eq!(client.login(PASSWORD).await, StatusCode::NO_CONTENT);
+        (client, gemini)
+    }
+
+    /// Asks the AI and returns all events of the answer.
+    async fn ask(&self, design: &str, message: &str) -> Vec<(String, Value)> {
+        let body = json!({ "message": message, "version": 1 });
+        let request = Request::post(format!("{design}/assist"))
+            .header(header::COOKIE, &self.cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        String::from_utf8(bytes.to_vec())
+            .unwrap()
+            .split("\n\n")
+            .filter_map(|event| {
+                let name = event
+                    .lines()
+                    .find_map(|line| line.strip_prefix("event: "))?;
+                let data = event.lines().find_map(|line| line.strip_prefix("data: "))?;
+                Some((name.to_owned(), serde_json::from_str(data).unwrap()))
+            })
+            .collect()
+    }
+
+    async fn create_token(&self, body: Value) -> String {
+        let (status, created) = self.send("POST", "/api/account/tokens", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED);
+        created["token"].as_str().unwrap().to_owned()
+    }
+
+    /// Sends a request to the MCP server the way a client without a session does.
+    async fn mcp(&self, token: &str, method: &str, params: Value) -> (StatusCode, Value) {
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+        let request = Request::post("/mcp")
+            .header(header::HOST, "designer.example")
+            .header(header::COOKIE, &self.cookie)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::ACCEPT, "application/json, text/event-stream")
+            .header("mcp-protocol-version", "2025-06-18")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    /// Calls a tool and returns its text and whether it failed.
+    async fn call_tool(&self, token: &str, name: &str, args: Value) -> (String, bool) {
+        let params = json!({ "name": name, "arguments": args });
+        let (status, answer) = self.mcp(token, "tools/call", params).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let result = &answer["result"];
+        (
+            result["content"][0]["text"].as_str().unwrap().to_owned(),
+            result["isError"] == true,
+        )
     }
 
     async fn signed_in(pool: PgPool) -> Self {
@@ -115,6 +198,46 @@ impl Client {
             serde_json::from_slice(&bytes).unwrap_or(Value::Null),
         )
     }
+}
+
+fn engine() -> Engine {
+    Engine::load(Path::new("../web/dist-engine/engine.js")).unwrap()
+}
+
+/// Stands in for Google and records what it was sent.
+struct FakeGemini {
+    url: String,
+    requests: Arc<Mutex<Vec<Value>>>,
+}
+
+impl FakeGemini {
+    async fn start(answers: Vec<Value>) -> Self {
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let answers = Arc::new(Mutex::new(answers.into_iter()));
+        let recorded = requests.clone();
+        let app = Router::new().route(
+            "/v1beta/models/model:generateContent",
+            post(|Json(request): Json<Value>| async move {
+                recorded.lock().unwrap().push(request);
+                let answer = answers.lock().unwrap().next().expect("unexpected request");
+                match answer["status"].as_u64() {
+                    Some(status) => (StatusCode::from_u16(status as u16).unwrap(), Json(answer)),
+                    None => (StatusCode::OK, Json(answer)),
+                }
+            }),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async { axum::serve(listener, app).await });
+        Self { url, requests }
+    }
+}
+
+fn gemini_says(parts: Value) -> Value {
+    json!({
+        "candidates": [{ "content": { "role": "model", "parts": parts }, "finishReason": "STOP" }],
+        "usageMetadata": { "promptTokenCount": 100, "candidatesTokenCount": 20, "thoughtsTokenCount": 5 },
+    })
 }
 
 fn example() -> Value {
@@ -554,4 +677,220 @@ async fn a_public_link_shows_the_design_until_it_is_removed(pool: PgPool) {
     );
     let (_, renewed) = owner.send("PUT", &link, None).await;
     assert_ne!(first, renewed);
+}
+
+#[sqlx::test]
+async fn the_ai_builds_on_a_copy_of_the_design(pool: PgPool) {
+    let calls = json!([
+        { "thought": true, "text": "Hm" },
+        {
+            "functionCall": {
+                "id": "c1",
+                "name": "save_elements",
+                "args": { "items": [{ "kind": "external", "name": "Mailversand" }] },
+            },
+            "thoughtSignature": "signed",
+        },
+        { "functionCall": { "name": "save_relations", "args": { "items": [{ "from": "EL-3", "to": "Fehlt" }] } } },
+        { "functionCall": { "name": "ask_user", "args": { "questions": [{ "question": "Welcher Anbieter?" }] } } },
+    ]);
+    let answers = vec![
+        gemini_says(calls.clone()),
+        gemini_says(json!([{ "text": "Ich habe den Mailversand ergänzt." }])),
+    ];
+    let (client, gemini) = Client::with_ai(pool.clone(), 5, answers).await;
+    let design = client.create_design().await;
+
+    let events = client.ask(&design, "Verschicke Mails").await;
+    let names: Vec<_> = events.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["step", "step", "answer"]);
+    let answer = &events[2].1;
+    assert_eq!(answer["reply"], "Ich habe den Mailversand ergänzt.");
+    assert_eq!(answer["questions"][0]["question"], "Welcher Anbieter?");
+    assert_eq!(answer["design"]["elements"][6]["name"], "Mailversand");
+    assert_eq!(answer["calls"].as_array().unwrap().len(), 1);
+
+    let (_, stored) = client.send("GET", &design, None).await;
+    assert_eq!(stored["document"], example(), "only the user saves");
+
+    let requests = gemini.requests.lock().unwrap();
+    let first = requests[0]["contents"][0]["parts"][0]["text"]
+        .as_str()
+        .unwrap();
+    assert!(first.contains("Link-Sammlung") && first.contains("Verschicke Mails"));
+    let contents = requests[1]["contents"].as_array().unwrap();
+    assert_eq!(contents[1]["parts"], calls, "signatures go back unchanged");
+    let results = &contents[2]["parts"];
+    assert_eq!(results[0]["functionResponse"]["id"], "c1");
+    assert_eq!(
+        results[0]["functionResponse"]["response"]["result"]["saved"][0]["id"],
+        "EL-7"
+    );
+    let mistake = results[1]["functionResponse"]["response"]["error"].as_str();
+    assert!(mistake.unwrap().contains("Fehlt"));
+
+    let tokens: (i64, i64) = sqlx::query_as("select input_tokens, output_tokens from ai_requests")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(tokens, (200, 50));
+}
+
+#[sqlx::test]
+async fn only_editors_can_ask_the_ai_and_only_so_often(pool: PgPool) {
+    let answers = vec![
+        json!({ "status": 403 }),
+        gemini_says(json!([{ "text": "Gern." }])),
+    ];
+    let (owner, _gemini) = Client::with_ai(pool, 1, answers).await;
+    let design = owner.create_design().await;
+    let assist = format!("{design}/assist");
+    let body = json!({ "message": "Hallo", "version": 1 });
+
+    let reader = owner.invite("Leo").await;
+    owner.share(&design, "Leo", "viewer").await;
+    let status = reader.status("POST", &assist, Some(body.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let events = owner.ask(&design, "Hallo").await;
+    assert_eq!(events[0].0, "error");
+    let message = events[0].1["error"]["message"].as_str().unwrap();
+    assert!(message.contains("GEMINI_API_KEY"));
+
+    // A failed request does not count.
+    assert_eq!(owner.ask(&design, "Hallo").await[0].0, "answer");
+    let (status, error) = owner.send("POST", &assist, Some(body)).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(error["error"]["code"], "ai_limit");
+
+    let outdated = json!({ "message": "Hallo", "version": 7 });
+    let status = owner.status("POST", &assist, Some(outdated)).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+}
+
+#[sqlx::test]
+async fn without_a_key_everything_but_the_ai_works(pool: PgPool) {
+    let client = Client::signed_in(pool).await;
+    let design = client.create_design().await;
+    let body = json!({ "message": "Hallo", "version": 1 });
+    let (status, error) = client
+        .send("POST", &format!("{design}/assist"), Some(body))
+        .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(error["error"]["code"], "ai_missing");
+}
+
+#[sqlx::test]
+async fn an_ai_can_build_a_design_through_mcp(pool: PgPool) {
+    let client = Client::signed_in(pool).await;
+    let token = client.create_token(json!({ "name": "Laptop" })).await;
+
+    let hello = json!({
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": { "name": "test", "version": "1" },
+    });
+    let (status, answer) = client.mcp(&token, "initialize", hello).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert!(
+        answer["result"]["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("check_design")
+    );
+
+    let (_, answer) = client.mcp(&token, "tools/list", json!({})).await;
+    let tools = answer["result"]["tools"].as_array().unwrap();
+    assert!(tools.iter().any(|tool| tool["name"] == "create_design"));
+    let save = tools
+        .iter()
+        .find(|tool| tool["name"] == "save_elements")
+        .unwrap();
+    assert_eq!(
+        save["inputSchema"]["required"],
+        json!(["design_id", "items"])
+    );
+
+    let (created, _) = client
+        .call_tool(&token, "create_design", json!({ "name": "Notizen" }))
+        .await;
+    let id = serde_json::from_str::<Value>(&created).unwrap()["design_id"].clone();
+    let items = json!([{ "kind": "service", "name": "API" }]);
+    let (text, failed) = client
+        .call_tool(
+            &token,
+            "save_elements",
+            json!({ "design_id": id, "items": items }),
+        )
+        .await;
+    assert!(!failed && text.contains("EL-1"), "{text}");
+
+    let path = format!("/api/designs/{}", id.as_str().unwrap());
+    let (_, stored) = client.send("GET", &path, None).await;
+    assert_eq!(stored["document"]["elements"][0]["name"], "API");
+    let (_, version) = client.send("GET", &format!("{path}/version"), None).await;
+    assert_eq!(version["version"], 2);
+
+    let wrong = json!({ "design_id": id, "items": [{ "name": 5 }] });
+    let (text, failed) = client.call_tool(&token, "save_elements", wrong).await;
+    assert!(failed && text.contains("/items/0/name"), "{text}");
+    let (text, failed) = client
+        .call_tool(&token, "read_export", json!({ "design_id": id }))
+        .await;
+    assert!(failed && text.contains("gesperrt"), "{text}");
+}
+
+#[sqlx::test]
+async fn a_key_reaches_only_what_it_is_for(pool: PgPool) {
+    let owner = Client::signed_in(pool.clone()).await;
+    let design = owner.create_design().await;
+    owner.create_design().await;
+    let id = design.rsplit('/').next().unwrap();
+
+    let limited = owner
+        .create_token(json!({ "name": "Nur eins", "designId": id }))
+        .await;
+    let (list, _) = owner.call_tool(&limited, "list_designs", json!({})).await;
+    assert_eq!(
+        serde_json::from_str::<Value>(&list)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let (text, failed) = owner.call_tool(&limited, "read_design", json!({})).await;
+    assert!(!failed && text.contains("Link-Sammlung"));
+    let (_, failed) = owner
+        .call_tool(&limited, "create_design", json!({ "name": "Neu" }))
+        .await;
+    assert!(failed);
+
+    // Someone who may only read cannot change anything through MCP either.
+    let reader = owner.invite("Leo").await;
+    owner.share(&design, "Leo", "viewer").await;
+    let token = reader.create_token(json!({ "name": "Leos" })).await;
+    let args = json!({ "design_id": id, "ids": ["EL-1"] });
+    let (text, failed) = reader.call_tool(&token, "remove_items", args).await;
+    assert!(failed && text.contains("Berechtigung"), "{text}");
+
+    // The session of a browser is not enough, and a removed key stops working.
+    let (status, _) = owner.mcp("wrong", "tools/list", json!({})).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (_, tokens) = owner.send("GET", "/api/account/tokens", None).await;
+    assert_eq!(tokens[0]["design"], "Link-Sammlung");
+    let path = format!("/api/account/tokens/{}", tokens[0]["id"].as_str().unwrap());
+    // Only the owner of a key can remove it.
+    reader.send("DELETE", &path, None).await;
+    let (status, _) = owner.mcp(&limited, "tools/list", json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+    owner.send("DELETE", &path, None).await;
+    let (status, _) = owner.mcp(&limited, "tools/list", json!({})).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let stored: Vec<Vec<u8>> = sqlx::query_scalar("select token_hash from api_tokens")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert!(stored.iter().all(|hash| hash.len() == 32));
 }

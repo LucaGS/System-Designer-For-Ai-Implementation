@@ -6,7 +6,7 @@ Der Entwurf steht in `docs/entwurf.md`, die Begründungen in `docs/entscheidunge
 
 ## Befehle
 
-- Alles prüfen (Typprüfung und Tests): `npm run check`
+- Alles prüfen (Typprüfung, Tests und Browser-Tests): `npm run check`
 - Eine Testdatei prüfen: `npx vitest run test/links.test.ts`
 - Starten, danach http://localhost:3000: `npm run dev`
 

@@ -16,7 +16,7 @@
 
 - **Betrifft:** EL-3 API-Server, EL-4 SQLite-Datei
 - **Entstanden aus:** Q-1
-- **Grund:** `LIKE` ignoriert in SQLite die Groß- und Kleinschreibung nur bei ASCII-Zeichen und findet `Übung` deshalb nicht mit `übung`. Der Server speichert Titel und URL zusätzlich mit `toLowerCase()` in einer Spalte `search_text` und sucht darin.
+- **Grund:** `LIKE` ignoriert in SQLite die Groß- und Kleinschreibung nur bei ASCII-Zeichen und findet `Übung` deshalb nicht mit `übung`. Der Server speichert Titel und URL zusätzlich mit `toLowerCase()` in einer Spalte `search_text` und sucht darin. Die URL steht dort in lesbarer Form, also `übung` statt `%C3%BCbung`, denn im Feld `url` ist sie kodiert.
 - **Verworfen:** Volltextsuche mit FTS5. Weil die übliche Zerlegung in Wörter keine beliebigen Teilwörter findet.
 
 ## DEC-4 Einheitliches Fehlerformat

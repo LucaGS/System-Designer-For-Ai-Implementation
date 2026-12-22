@@ -30,12 +30,13 @@
       "TypeScript",
       "Hono",
       "better-sqlite3",
-      "Vitest"
+      "Vitest",
+      "Playwright"
     ],
     "language": "de",
     "commands": [
       {
-        "name": "Alles prüfen (Typprüfung und Tests)",
+        "name": "Alles prüfen (Typprüfung, Tests und Browser-Tests)",
         "command": "npm run check"
       },
       {
@@ -59,11 +60,11 @@
         },
         {
           "id": "AC-1.2",
-          "text": "Bei ungültiger URL oder leerem Titel wird nichts gespeichert, und die Antwort nennt den Grund."
+          "text": "`ftp://example.com`, `kein-link` und ein Titel aus Leerzeichen ergeben jeweils `400 invalid_input`, und es wird nichts gespeichert."
         },
         {
           "id": "AC-1.3",
-          "text": "Dieselbe URL lässt sich nicht zweimal speichern."
+          "text": "Dieselbe URL lässt sich nicht zweimal speichern: `https://example.com` und danach `https://example.com/` ergeben `201` und `409 duplicate_url`."
         }
       ]
     },
@@ -381,7 +382,7 @@
     {
       "id": "DEC-3",
       "title": "Eigene Suchspalte statt `LIKE` auf dem Titel",
-      "reason": "`LIKE` ignoriert in SQLite die Groß- und Kleinschreibung nur bei ASCII-Zeichen und findet `Übung` deshalb nicht mit `übung`. Der Server speichert Titel und URL zusätzlich mit `toLowerCase()` in einer Spalte `search_text` und sucht darin.",
+      "reason": "`LIKE` ignoriert in SQLite die Groß- und Kleinschreibung nur bei ASCII-Zeichen und findet `Übung` deshalb nicht mit `übung`. Der Server speichert Titel und URL zusätzlich mit `toLowerCase()` in einer Spalte `search_text` und sucht darin. Die URL steht dort in lesbarer Form, also `übung` statt `%C3%BCbung`, denn im Feld `url` ist sie kodiert.",
       "alternatives": [
         {
           "option": "Volltextsuche mit FTS5",
@@ -442,7 +443,7 @@
           "source": "project.stack"
         },
         {
-          "text": "Setze `POST /api/links` und `GET /api/links` um, vorerst ohne `tags`, `tag` und `q`.",
+          "text": "Setze `POST /api/links` und `GET /api/links` um, vorerst ohne `tags`, `tag` und `q`. Auch die Antworten enthalten noch keine `tags`.",
           "source": "EL-3"
         },
         {
@@ -538,7 +539,7 @@
         }
       ],
       "outOfScope": "Änderungen an der API. Falls eine nötig scheint, halte an und frage nach.",
-      "verify": "Führe `npm run check` aus und zeige die Ausgabe. Zeige je einen Screenshot der Liste und der Fehlermeldung. Wenn du keinen Browser steuern kannst, sag das und beschreibe, was von Hand zu prüfen ist."
+      "verify": "Führe `npm run check` aus und zeige die Ausgabe. Die Browser-Tests laufen mit Playwright darin mit. Zeige je einen Screenshot der Liste und der Fehlermeldung."
     }
   ],
   "views": [
