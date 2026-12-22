@@ -32,7 +32,7 @@ Die Weboberfläche (TASK-3). Tags lassen sich nachträglich weder ändern noch l
 
 ## Fertig, wenn
 
-Prüfe jeden Punkt mit einem Test, der die ID im Namen trägt. Wo kein automatischer Test möglich ist, beschreibe, wie du ihn geprüft hast.
+Prüfe jeden Punkt mit einem Test, der die ID im Namen trägt, zum Beispiel `AC-1.1` oder, wo das nicht geht, `ac_1_1`. Wo kein automatischer Test möglich ist, beschreibe, wie du ihn geprüft hast.
 
 - [ ] **AC-2.1** Ein Link kann beim Speichern beliebig viele Tags bekommen. `Rust`, ` rust ` und `RUST` ergeben denselben Tag.
 - [ ] **AC-2.2** Die Liste lässt sich auf einen Tag einschränken.

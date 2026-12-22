@@ -4,9 +4,12 @@
   import type { CardNode } from './lib/flow';
   import { MAX_ROWS, nameOf } from './lib/levels';
   import { KIND_NAMES } from './lib/model';
+  import type { Mark } from './lib/progress';
 
   let { id, data, selected }: NodeProps<CardNode> = $props();
   const open = getContext<(id: string) => void>('open');
+  const marks = getContext<() => Map<string, Mark>>('marks');
+  const mark = $derived(marks().get(id));
   const card = $derived(data.card);
   const item = $derived(card.item);
   const kind = $derived(item.type === 'element' ? item.element.kind : item.type);
@@ -31,6 +34,7 @@
     <span>{caption}</span>
     {#if card.contents}<span>{card.contents}</span>{/if}
   </div>
+  {#if mark}<p class={['mark', mark.state]} title={mark.detail}>{mark.text}</p>{/if}
   {#if card.rows.length > 0}
     <table>
       <tbody>
@@ -79,6 +83,42 @@
   span {
     font-size: 0.8125rem;
     color: var(--ink-soft);
+  }
+
+  .mark {
+    padding: 0.15rem 0.9rem;
+    background: var(--grid);
+    font-size: 0.8125rem;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+
+  .mark.proven {
+    background: var(--good);
+    color: var(--sheet);
+  }
+
+  .mark.proven::before {
+    content: '✓ ';
+  }
+
+  .mark.failed {
+    background: var(--bad);
+    font-weight: 600;
+    color: var(--sheet);
+  }
+
+  .mark.failed::before {
+    content: '✗ ';
+  }
+
+  .actor .mark {
+    border-radius: 0 0 999px 999px;
+  }
+
+  .datastore .mark {
+    margin-bottom: 0.6rem;
+    text-align: center;
   }
 
   .selected {

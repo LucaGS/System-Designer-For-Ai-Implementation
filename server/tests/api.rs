@@ -1122,5 +1122,75 @@ async fn an_unfinished_design_cannot_be_released(pool: PgPool) {
         StatusCode::UNPROCESSABLE_ENTITY
     );
     let (_, state) = client.send("GET", &format!("{design}/build"), None).await;
-    assert_eq!(state, json!({ "released": null, "tasks": [] }));
+    assert_eq!(
+        state,
+        json!({ "released": null, "tests": null, "tasks": [] })
+    );
+}
+
+/// Sends JUnit files the way `curl --form` does.
+async fn send_report(client: &Client, key: &str, run: &str, files: &[&str]) -> (StatusCode, Value) {
+    let mut body = String::new();
+    let fields = [
+        ("commit", "0123abcdef"),
+        ("repository", "a/b"),
+        ("run", run),
+    ];
+    for (name, value) in fields
+        .into_iter()
+        .chain(files.iter().map(|file| ("report", *file)))
+    {
+        body += &format!(
+            "--limit\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+        );
+    }
+    let request = Request::post("/api/test-report")
+        .header(header::AUTHORIZATION, format!("Bearer {key}"))
+        .header(header::CONTENT_TYPE, "multipart/form-data; boundary=limit")
+        .body(Body::from(body + "--limit--\r\n"))
+        .unwrap();
+    let response = client.app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+#[sqlx::test]
+async fn test_reports_show_which_criteria_hold(pool: PgPool) {
+    let client = Client::signed_in(pool).await;
+    let design = client.create_design().await;
+    let id = design.rsplit('/').next().unwrap();
+    let key = |purpose: &str| json!({ "name": "x", "designId": id, "purpose": purpose });
+    let build = client.create_token(key("build")).await;
+    let key = client.create_token(key("test")).await;
+    release(&client, &design).await;
+
+    let green = r#"<testsuite><testcase name="AC-1.1 a"/><testcase name="AC-1.2 b"/></testsuite>"#;
+    let red = r#"<testsuite><testcase name="AC-1.3 c"><failure/></testcase></testsuite>"#;
+    let (status, answer) = send_report(&client, &key, "7", &[green, red]).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer, json!({ "tests": 3, "criteria": 3, "latest": true }));
+    // A run that started earlier but ends later changes nothing.
+    let (_, answer) = send_report(&client, &key, "6", &[green]).await;
+    assert_eq!(answer["latest"], false);
+
+    let (_, state) = client.send("GET", &format!("{design}/build"), None).await;
+    assert_eq!(
+        state["tests"]["url"],
+        "https://github.com/a/b/actions/runs/7"
+    );
+    let criteria = &state["tasks"][0]["criteria"];
+    assert_eq!(criteria[0]["tests"]["passed"], json!(["AC-1.1 a"]));
+    assert_eq!(criteria[2]["tests"]["failed"], json!(["AC-1.3 c"]));
+    let (text, _) = client.build(&build, "next_task", json!({})).await;
+    assert!(text.contains("- AC-1.3: AC-1.3 c"), "{text}");
+
+    let (status, _) = send_report(&client, &key, "8", &["<a>"]).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    // Claude Code cannot report its own work as tested.
+    let (status, _) = send_report(&client, &build, "9", &[green]).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 }

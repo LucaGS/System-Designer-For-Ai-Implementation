@@ -33,7 +33,7 @@ Alle Funktionen der API sind auf einer Seite im Browser bedienbar.
 
 ## Fertig, wenn
 
-Prüfe jeden Punkt mit einem Test, der die ID im Namen trägt. Wo kein automatischer Test möglich ist, beschreibe, wie du ihn geprüft hast.
+Prüfe jeden Punkt mit einem Test, der die ID im Namen trägt, zum Beispiel `AC-1.1` oder, wo das nicht geht, `ac_1_1`. Wo kein automatischer Test möglich ist, beschreibe, wie du ihn geprüft hast.
 
 - [ ] **AC-4.1** Speichern, Filtern und Suchen funktionieren im Browser, ohne dass die Seite neu lädt.
 - [ ] **AC-4.2** Fehlermeldungen der API stehen sichtbar am Formular, und die Eingaben bleiben erhalten.

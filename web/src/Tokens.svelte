@@ -84,7 +84,7 @@
         <li>
           <span>
             <strong>{token.name}</strong>
-            {token.purpose === 'build' ? 'Aufgaben umsetzen,' : ''}
+            {{ design: '', build: 'Aufgaben umsetzen,', test: 'Testergebnisse melden,' }[token.purpose]}
             {token.design === null ? 'alle Entwürfe' : `nur ${token.design || 'Ohne Namen'}`},
             {token.lastUsedAt ? `zuletzt benutzt am ${day(token.lastUsedAt)}` : 'noch nicht benutzt'}
           </span>

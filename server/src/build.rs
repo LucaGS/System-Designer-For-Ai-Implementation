@@ -27,6 +27,7 @@ use crate::{
     engine::Failure,
     error::ApiError,
     mcp::{caller, explain, tool},
+    reports::{self, Tests},
     sharing::{self, Access},
     tokens::Caller,
 };
@@ -108,7 +109,18 @@ pub struct Question {
 #[serde(rename_all = "camelCase")]
 pub struct Overview {
     released: Option<Released>,
+    tests: Option<TestRun>,
     tasks: Vec<TaskState>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestRun {
+    commit: Option<String>,
+    branch: Option<String>,
+    url: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    at: OffsetDateTime,
 }
 
 #[derive(Serialize)]
@@ -146,7 +158,10 @@ pub struct TaskState {
 pub struct Proof {
     id: String,
     text: String,
+    /// What Claude Code says.
     evidence: Option<String>,
+    /// What the latest test run says.
+    tests: Option<Tests>,
 }
 
 #[derive(Deserialize)]
@@ -175,11 +190,14 @@ pub async fn read(
     let Some(release) = release(&mut db, id, false).await? else {
         return Ok(Json(Overview {
             released: None,
+            tests: None,
             tasks: Vec::new(),
         }));
     };
     let mut progress = progress(&mut db, id).await?;
     let mut questions = questions(&mut db, id).await?;
+    let report = reports::latest(&mut db, id).await?;
+    let results = report.as_ref().map(|report| report.results.0.clone());
     let waiting: Vec<Vec<String>> = (release.tasks.iter())
         .map(|task| missing(task, &progress))
         .collect();
@@ -190,6 +208,14 @@ pub async fn read(
             at: release.released_at,
             by: release.released_by_name,
             own: release.released_by == user.id,
+        }),
+        tests: report.map(|report| TestRun {
+            url: report
+                .repository
+                .map(|name| format!("https://github.com/{name}/actions/runs/{}", report.run_id)),
+            commit: report.commit_hash,
+            branch: report.branch,
+            at: report.received_at,
         }),
         tasks: tasks
             .map(|(task, waits_for)| {
@@ -211,6 +237,7 @@ pub async fn read(
                         .into_iter()
                         .map(|Criterion { id, text }| Proof {
                             evidence: evidence.remove(&id),
+                            tests: results.as_ref().and_then(|all| all.get(&id).cloned()),
                             id,
                             text,
                         })
@@ -538,6 +565,7 @@ async fn next_task(
         }
     };
 
+    let failed = failed_tests(db, id, task).await?;
     let before = progress.get(&task.id);
     sqlx::query(
         "insert into task_progress (design_id, task_id, status, fingerprint)
@@ -565,6 +593,12 @@ async fn next_task(
         _ => {}
     }
     parts.push(task.text.trim().to_owned());
+    if !failed.is_empty() {
+        parts.push(format!(
+            "# Fehlgeschlagen im letzten Testlauf\n\n{}",
+            failed.join("\n")
+        ));
+    }
     let answers: Vec<String> = questions
         .iter()
         .filter(|question| question.task_id == task.id)
@@ -580,6 +614,22 @@ async fn next_task(
         ));
     }
     Ok(parts.join("\n\n"))
+}
+
+async fn failed_tests(
+    db: &mut PgConnection,
+    id: Uuid,
+    task: &Task,
+) -> Result<Vec<String>, sqlx::Error> {
+    let Some(report) = reports::latest(db, id).await? else {
+        return Ok(Vec::new());
+    };
+    let failed = task.criteria.iter().filter_map(|criterion| {
+        let tests = report.results.get(&criterion.id)?;
+        let names: Vec<&str> = tests.failed.iter().map(String::as_str).collect();
+        (!names.is_empty()).then(|| format!("- {}: {}", criterion.id, names.join("; ")))
+    });
+    Ok(failed.collect())
 }
 
 fn read_file(release: &Release, args: ReadFile) -> Result<String, Problem> {
