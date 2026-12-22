@@ -21,14 +21,22 @@ pub fn operations(files: &[File], warnings: &mut Vec<String>) -> Vec<Found> {
                 continue;
             };
             let path = route(&routers.prefix(call.start(), 0), &path);
-            let methods = re!(r"\b(get|post|put|patch|delete|any)\s*(?:::<[^(]*>)?\(");
+            let methods = re!(r"\b(get|post|put|patch|delete|any)(?:_service)?\s*(?:::<[^(]*>)?\(");
             for method in methods.captures_iter(&text.skeleton[arguments.clone()]) {
                 // Nur Aufrufe auf oberster Ebene: `get(a).post(b)`, nicht die Argumente darin.
                 let position = method.get(0).expect("Treffer").start();
                 let before = &text.skeleton[arguments.start..arguments.start + position];
-                if before.matches('(').count() == before.matches(')').count() {
-                    out.push((file.path.into(), operation(&method[1], path.clone())));
+                if before.matches('(').count() != before.matches(')').count() {
+                    continue;
                 }
+                let found = operation(&method[1], path.clone());
+                let handler = text.block(arguments.start + position, b'(', b')');
+                if let Some(source) =
+                    handler.and_then(|range| handler_file(files, text.skeleton[range].trim()))
+                {
+                    out.push((source, found.clone()));
+                }
+                out.push((file.path.into(), found));
             }
         }
         if routers.unresolved {
@@ -39,6 +47,19 @@ pub fn operations(files: &[File], warnings: &mut Vec<String>) -> Vec<Found> {
         }
     }
     out
+}
+
+/// Datei zu einem Verweis wie `designs::list`, falls sie eindeutig ist.
+fn handler_file(files: &[File], handler: &str) -> Option<String> {
+    let module = re!(r"^(?:\w+::)*(\w+)::\w+").captures(handler)?;
+    let (file, folder) = (
+        format!("/{}.rs", &module[1]),
+        format!("/{}/mod.rs", &module[1]),
+    );
+    let mut fitting =
+        (files.iter()).filter(|other| other.path.ends_with(&file) || other.path.ends_with(&folder));
+    let found = fitting.next()?;
+    fitting.next().is_none().then(|| found.path.to_string())
 }
 
 /// Router in lokalen Variablen und die Stellen, an denen sie eingebunden werden.

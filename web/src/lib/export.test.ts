@@ -118,6 +118,31 @@ test('a module with a task of its own does not belong to the task of its part', 
   expect(releaseTasks(design)[1]!.text).toContain(`### ${id}`);
 });
 
+test('a task gets what tasks before it built in a neighbour, but not what comes later', () => {
+  let [design, id] = model.addElement(example, 'module', 'EL-3');
+  design = model.updateElement(design, id, { name: 'Suche' });
+  const tasks = design.tasks.map((task) => (task.id === 'TASK-2' ? { ...task, builds: [...task.builds, id] } : task));
+  const texts = releaseTasks({ ...design, tasks }).map((task) => task.text);
+  expect(texts.map((text) => text.includes(`### ${id}`))).toEqual([false, true, true]);
+  expect(contentOf({ ...design, tasks }, 'prompts/03-weboberflaeche-bauen.md')).toContain(`EL-3, ${id}`);
+});
+
+test('existing data next to a task stays out unless its fields are used', () => {
+  const design = structuredClone(example);
+  expect(releaseTasks(design)[1]!.text).toContain('### EL-5');
+  for (const element of design.elements) if (element.kind === 'entity') element.origin = { files: ['schema.sql'] };
+  const [first] = releaseTasks({ ...design, tasks: [{ ...design.tasks[0]!, builds: ['EL-6'] }] });
+  expect(first!.text).not.toContain('### EL-5');
+  expect(first!.text).toContain('### EL-6');
+});
+
+test('a constraint names the file of the rule it follows from', () => {
+  const design = structuredClone(example);
+  design.rules = [{ id: 'RULE-1', file: 'stil.md', content: 'Kurz.' }];
+  design.tasks[0]!.constraints = [{ text: 'Kurze Namen', source: 'RULE-1' }];
+  expect(releaseTasks(design)[0]!.text).toContain('- Kurze Namen (.claude/rules/stil.md).');
+});
+
 test('own rules go out unchanged and cannot leave their folder', () => {
   const rules = ['clean-code.md', 'Clean-Code.md', '../../entwurf.md'].map((file, index) => ({
     id: `RULE-${index + 1}`,

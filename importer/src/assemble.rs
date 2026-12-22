@@ -210,11 +210,17 @@ fn add_operations(builder: &mut Builder, service: usize, component: &Component) 
     }
     builder.elements[service].operations = numbered("OP", service, own);
     for (area, operations) in modules {
+        let files: BTreeSet<String> = (component.operations.iter())
+            .filter(|operation| self::area(&operation.path) == Some(area))
+            .filter_map(|operation| component.sources.get(&operation.path))
+            .flatten()
+            .cloned()
+            .collect();
         let module = builder.element(
             ElementKind::Module,
             area,
             format!("Schnittstellen für `{area}`."),
-            component.files.clone(),
+            files,
         );
         builder.elements[module].parent = Some(builder.elements[service].id.clone());
         builder.elements[module].operations = numbered("OP", module, operations);

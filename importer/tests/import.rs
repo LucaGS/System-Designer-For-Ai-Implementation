@@ -594,3 +594,61 @@ fn reports_what_it_does_not_understand() {
         ["Bei „demo“ wurden keine Schnittstellen erkannt."]
     );
 }
+
+#[test]
+fn finds_the_code_behind_axum_routes() {
+    let (design, _) = import(&[
+        (
+            "server/Cargo.toml",
+            "[package]\nname = \"server\"\n[dependencies]\naxum = \"0.8\"\nreader = { path = \"../reader\" }\n",
+        ),
+        (
+            "server/src/lib.rs",
+            r#"fn app() -> Router {
+                Router::new()
+                    .route("/users", get(users::list).post(users::create))
+                    .route("/users/{id}", delete(users::remove))
+                    .route("/notes", get(notes::list).post(notes::create))
+                    .route("/notes/{id}", get(notes::read).put(notes::update))
+                    .route("/notes/{id}/tags", get(notes::tags))
+                    .route("/notes/{id}/links", get(notes::links))
+                    .route("/notes/{id}/files", get(notes::files))
+                    .route("/notes/{id}/log", get(notes::log))
+                    .route("/notes/{id}/x", get(notes::x))
+                    .route("/mcp", any_service(mcp::service(server)).layer(key()))
+            }"#,
+        ),
+        ("server/src/users.rs", ""),
+        ("server/src/mcp.rs", ""),
+        ("server/src/notes/mod.rs", ""),
+        ("reader/Cargo.toml", "[package]\nname = \"reader\"\n"),
+        // Zum Ausprobieren von Hand, eingebunden wird die Bibliothek.
+        ("reader/src/main.rs", "fn main() {}"),
+        ("reader/src/lib.rs", ""),
+    ]);
+    let files = |name: &str| {
+        let elements = design["elements"].as_array().unwrap();
+        let element = elements.iter().find(|element| element["name"] == name);
+        element.map(|element| element["origin"]["files"].clone())
+    };
+    assert_eq!(files("reader"), None);
+    assert_eq!(
+        files("users"),
+        Some(json!(["server/src/lib.rs", "server/src/users.rs"]))
+    );
+    assert_eq!(
+        files("notes"),
+        Some(json!(["server/src/lib.rs", "server/src/notes/mod.rs"]))
+    );
+    assert_eq!(operations(&design, "server"), ["ANY /mcp"]);
+    assert_eq!(
+        files("server"),
+        Some(json!([
+            "server/Cargo.toml",
+            "server/src/lib.rs",
+            "server/src/mcp.rs",
+            "server/src/notes/mod.rs",
+            "server/src/users.rs"
+        ]))
+    );
+}

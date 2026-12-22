@@ -92,6 +92,16 @@ test('existing items are changed by ID and keep what is not mentioned', () => {
   expect(design.tasks[1]!.criteria).toEqual([]);
 });
 
+test('parts that the import missed can be added as existing', () => {
+  const { design } = build(example, [
+    ['save_elements', { items: [{ kind: 'module', name: 'Link', parent: 'EL-3', files: ['src/links.ts'] }] }],
+    // A module and the data it works on may share a name.
+    ['save_elements', { items: [{ id: 'EL-3', name: 'API-Server', operations: [{ name: 'GET /x', inputs: [{ name: 'u', field: 'Link.url' }] }] }] }],
+  ]);
+  expect(design.elements.at(-1)!.origin).toEqual({ files: ['src/links.ts'] });
+  expect(checkDesign(design).filter(({ severity }) => severity === 'error')).toEqual([]);
+});
+
 test('mistakes are explained', () => {
   const attempt = (name: string, args: unknown) => () => callTool(example, name, args);
   expect(attempt('save_relations', { items: [{ from: 'EL-1', to: 'Fehlt' }] })).toThrow('keinen Baustein „Fehlt“');
