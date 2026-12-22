@@ -67,6 +67,24 @@
         "language": {
           "type": "string",
           "description": "Sprache des Exports als BCP-47-Kürzel, z. B. de"
+        },
+        "repository": {
+          "type": "object",
+          "description": "Repository und Stand, aus dem der Entwurf importiert wurde",
+          "additionalProperties": false,
+          "required": [
+            "url",
+            "commit"
+          ],
+          "properties": {
+            "url": {
+              "type": "string"
+            },
+            "commit": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40,64}$"
+            }
+          }
         }
       }
     },
@@ -199,6 +217,23 @@
                 "rule": {
                   "type": "string"
                 }
+              }
+            }
+          },
+          "origin": {
+            "type": "object",
+            "description": "Vorhanden, wenn es den Baustein im Code schon gibt",
+            "additionalProperties": false,
+            "required": [
+              "files"
+            ],
+            "properties": {
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "uniqueItems": true
               }
             }
           }
