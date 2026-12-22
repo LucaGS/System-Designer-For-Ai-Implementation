@@ -28,6 +28,17 @@ Zu jeder Aufgabe gehört eine Prüfsumme über alles, was sie betrifft: Ziel, Vo
 
 Der Stand liegt in eigenen Tabellen und nicht im Entwurf. „Rückgängig“ im Editor ändert ihn also nicht.
 
+## Auf GitHub umsetzen lassen
+
+Statt auf dem eigenen Rechner kann Claude Code in GitHub Actions arbeiten. Unter „Auf GitHub umsetzen lassen“ stehen die Schritte zum Einrichten und danach der Link zum Starten.
+
+- Ein Lauf setzt genau eine Aufgabe um und öffnet einen Pull Request. Merged wird er vom Nutzer.
+- Solange der Pull Request einer Aufgabe offen ist, startet kein weiterer Lauf, weil die nächste Aufgabe deren Code braucht.
+- Rückfragen erscheinen wie sonst in der App. Nach der Antwort startet man den Ablauf noch einmal.
+- Der Ablauf braucht die Claude-App für GitHub. Mit dem Token, das GitHub Actions selbst vergibt, würden für den Pull Request keine Tests laufen.
+- Gestartet wird auf GitHub und nicht in der App. Für einen Knopf in der App bräuchte sie Schreibrechte im Repository.
+- Der Lauf bekommt den Schlüssel für Testergebnisse nicht. Dateien unter `.github/workflows` kann er nicht ändern, weil der Claude-App dieses Recht fehlt. Was die Tests prüfen, bestimmt er trotzdem selbst, deshalb gehören sie zur Durchsicht des Pull Requests.
+
 ## Nachweise aus Tests
 
 Was Claude Code meldet, prüft niemand. Deshalb kann GitHub Actions die Testergebnisse an die App schicken. Unter „Tests aus GitHub verbinden“ stehen der Befehl für den Schlüssel und ein Auftrag, mit dem Claude Code den Workflow einrichtet.

@@ -5,6 +5,7 @@
   import type { BuildStore } from './lib/build.svelte';
   import { checkDesign } from './lib/check';
   import { releaseTasks } from './lib/export';
+  import { BUILD_SECRET, BUILD_WORKFLOW, TEST_SECRET, buildOrder, repositoryOf, testOrder } from './lib/github';
   import { addQuestion, updateQuestion } from './lib/model';
   import { isDone, proofOf } from './lib/progress';
   import type { DesignStore } from './lib/store.svelte';
@@ -14,7 +15,8 @@
   let error = $state('');
   let working = $state(false);
   let command = $state('');
-  let secret = $state('');
+  let testSecret = $state('');
+  let buildSecret = $state('');
   let copied = $state('');
   /** What the user opened or closed, which an update must not change. */
   let opened = $state<Record<string, boolean>>({});
@@ -22,6 +24,7 @@
 
   const build = $derived(progress.state);
   const design = $derived(store.design);
+  const repository = $derived(repositoryOf(design.project.repository?.url ?? build?.tests?.url ?? undefined));
   const blocked = $derived(checkDesign(design).some(({ severity }) => severity === 'error'));
   const current = $derived(new Map(blocked ? [] : releaseTasks(design).map((task) => [task.id, task.fingerprint])));
   const released = $derived(build?.released);
@@ -89,11 +92,15 @@
     });
   }
 
+  async function newKey(what: string, purpose: 'build' | 'test') {
+    const name = `${what} ${design.project.name}`.slice(0, 40).trim();
+    return (await api.createToken(name, store.id, purpose)).token;
+  }
+
   const createKey = () =>
     attempt(async () => {
-      const name = `Umsetzung ${design.project.name}`.slice(0, 40).trim();
-      const { token } = await api.createToken(name, store.id, 'build');
-      command = `claude mcp add --transport http aufgaben ${location.origin}/mcp/build --header "Authorization: Bearer ${token}"`;
+      const key = await newKey('Umsetzung', 'build');
+      command = `claude mcp add --transport http aufgaben ${location.origin}/mcp/build --header "Authorization: Bearer ${key}"`;
     });
 
   async function copy(text: string) {
@@ -103,35 +110,10 @@
     );
   }
 
-  const createTestKey = () =>
-    attempt(async () => {
-      const name = `Tests ${design.project.name}`.slice(0, 40).trim();
-      const { token } = await api.createToken(name, store.id, 'test');
-      secret = `gh secret set SYSTEM_DESIGNER_KEY --body "${token}"`;
-    });
-
-  const setup = `Richte GitHub Actions so ein, dass bei jedem Push alle Tests laufen, und melde die Ergebnisse an den System Designer.
-
-1. Lass die Tests einen Bericht im Format JUnit-XML schreiben. Bei mehreren Testläufen entsteht für jeden eine Datei.
-2. Füge im selben Job nach den Tests diesen Schritt ein. Passe nur die Pfade der Berichte an und wiederhole die Zeile mit \`--form\` für jede Datei.
-3. Der Name jedes Tests muss die ID des Kriteriums enthalten, das er prüft, zum Beispiel \`AC-1.1\` oder \`ac_1_1\`. Ergänze sie, wo sie fehlt.
-
-Überspringe oder lösche dafür keinen Test. Das Secret SYSTEM_DESIGNER_KEY lege ich selbst an.
-
-\`\`\`yaml
-- name: Ergebnisse an den System Designer melden
-  if: \${{ !cancelled() && github.event_name == 'push' }}
-  env:
-    KEY: \${{ secrets.SYSTEM_DESIGNER_KEY }}
-  run: |
-    curl --fail-with-body --retry 3 "${location.origin}/api/test-report" \\
-      --header "Authorization: Bearer $KEY" \\
-      --form "report=@junit.xml" \\
-      --form-string "commit=$GITHUB_SHA" \\
-      --form-string "branch=$GITHUB_REF_NAME" \\
-      --form-string "repository=$GITHUB_REPOSITORY" \\
-      --form-string "run=$GITHUB_RUN_ID"
-\`\`\``;
+  const createTestSecret = () =>
+    attempt(async () => (testSecret = `gh secret set ${TEST_SECRET} --body "${await newKey('Tests', 'test')}"`));
+  const createBuildSecret = () =>
+    attempt(async () => (buildSecret = `gh secret set ${BUILD_SECRET} --body "${await newKey('GitHub', 'build')}"`));
 
   const PROOFS = {
     passed: 'Test bestanden',
@@ -144,6 +126,24 @@
 
   onMount(() => attempt(async () => {}));
 </script>
+
+{#snippet secretOf(text: string, create: () => void, reach: string)}
+  {#if text}
+    <code class="command">{text}</code>
+    <button class="button" onclick={() => copy(text)}>{copied === text ? 'Kopiert' : 'Befehl kopieren'}</button>
+    <p class="note">Der Schlüssel wird nur jetzt angezeigt. {reach}</p>
+  {:else}
+    <button class="button" disabled={working} onclick={create}>Befehl mit Schlüssel erstellen</button>
+  {/if}
+{/snippet}
+
+{#snippet orderOf(text: string)}
+  <button class="button" onclick={() => copy(text)}>{copied === text ? 'Kopiert' : 'Auftrag kopieren'}</button>
+  <details class="preview">
+    <summary>Auftrag ansehen</summary>
+    <pre>{text}</pre>
+  </details>
+{/snippet}
 
 <div class="build">
   <section>
@@ -217,6 +217,34 @@
       </ol>
     </details>
     <details>
+      <summary>Auf GitHub umsetzen lassen</summary>
+      <p class="note">
+        Dann arbeitet Claude Code nicht auf deinem Rechner, sondern auf GitHub, und öffnet für jede Aufgabe einen Pull
+        Request. Das braucht ein Claude-Abo oder einen API-Schlüssel.
+      </p>
+      <ol>
+        <li>
+          Starte Claude Code im Ordner deines Projekts und führe <code>/install-github-app</code> aus. Das verbindet Claude mit
+          deinem Repository.
+        </li>
+        <li>
+          Lege den Schlüssel für deine Aufgaben in GitHub ab.
+          {@render secretOf(buildSecret, createBuildSecret, 'Er reicht nur für die Aufgaben dieses Entwurfs.')}
+        </li>
+        <li>Gib Claude Code diesen Auftrag. {@render orderOf(buildOrder(location.origin))}</li>
+        <li>
+          {#if repository}
+            <a href="{repository}/actions/workflows/{BUILD_WORKFLOW}" target="_blank" rel="noreferrer">Öffne den Ablauf auf GitHub</a>
+            und klicke auf „Run workflow“.
+          {:else}
+            Öffne dein Repository auf GitHub, wähle unter „Actions“ den Ablauf „Nächste Aufgabe umsetzen“ und klicke auf „Run
+            workflow“.
+          {/if}
+          Prüfe und merge den Pull Request, bevor du die nächste Aufgabe startest.
+        </li>
+      </ol>
+    </details>
+    <details>
       <summary>Tests aus GitHub verbinden</summary>
       <p class="note">
         Dann zeigen die Tests, ob die Kriterien erfüllt sind, und nicht nur die Aussage von Claude Code. Dein Projekt muss
@@ -226,28 +254,15 @@
         <li>
           Lege den Schlüssel in GitHub ab. Führe den Befehl selbst im Ordner deines Projekts aus, damit Claude Code ihn nicht
           kennt.
-          {#if secret}
-            <code class="command">{secret}</code>
-            <button class="button" onclick={() => copy(secret)}>{copied === secret ? 'Kopiert' : 'Befehl kopieren'}</button>
-            <p class="note">Der Schlüssel wird nur jetzt angezeigt. Er kann nur Testergebnisse für diesen Entwurf melden.</p>
-          {:else}
-            <button class="button" disabled={working} onclick={createTestKey}>Befehl mit Schlüssel erstellen</button>
-          {/if}
+          {@render secretOf(testSecret, createTestSecret, 'Er kann nur Testergebnisse für diesen Entwurf melden.')}
         </li>
-        <li>
-          Gib Claude Code diesen Auftrag.
-          <button class="button" onclick={() => copy(setup)}>{copied === setup ? 'Kopiert' : 'Auftrag kopieren'}</button>
-          <details class="preview">
-            <summary>Auftrag ansehen</summary>
-            <pre>{setup}</pre>
-          </details>
-        </li>
+        <li>Gib Claude Code diesen Auftrag. {@render orderOf(testOrder(location.origin))}</li>
       </ol>
     </details>
   {/if}
 
   {#if build && !store.readonly}
-    <Compare {store} {tasks} {onopen} suggested={build.tests?.url?.split('/actions/')[0]} />
+    <Compare {store} {tasks} {onopen} suggested={repository} />
   {/if}
 
   {#if tasks.length > 0}
