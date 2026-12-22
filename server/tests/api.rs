@@ -995,6 +995,10 @@ async fn tasks_are_fetched_asked_about_reported_and_accepted(pool: PgPool) {
     assert!(failed && text.contains("TASK-1"), "{text}");
     let (text, failed) = client.build(&key, "next_task", json!({})).await;
     assert!(!failed && text.contains("task: TASK-1") && text.contains("### EL-5 Link"));
+    assert!(
+        text.contains("- TASK-1 Links speichern und auflisten: diese Aufgabe\n- TASK-2"),
+        "{text}"
+    );
     let (text, _) = client
         .build(&key, "read_file", json!({ "path": "CLAUDE.md" }))
         .await;

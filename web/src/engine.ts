@@ -14,7 +14,7 @@ Object.assign(globalThis, {
       if (checkDesign(design).some(({ severity }) => severity === 'error')) {
         return JSON.stringify({ error: 'Der Entwurf ist noch nicht vollständig. Unter „Export“ steht, was fehlt.' });
       }
-      const files = exportFiles(design).filter(({ task }) => !task);
+      const files = exportFiles(design, true);
       return JSON.stringify({ result: { files, tasks: releaseTasks(design) } });
     },
     /** Returns the changed design, or none if the call changed nothing. */

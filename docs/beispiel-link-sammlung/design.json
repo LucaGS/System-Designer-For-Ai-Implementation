@@ -472,6 +472,7 @@
       "builds": [
         "EL-3",
         "EL-4",
+        "EL-5",
         "EL-6"
       ],
       "criteria": [
@@ -490,7 +491,7 @@
           "source": "EL-4"
         },
         {
-          "text": "Die Suche nutzt die Spalte `search_text`. `%` und `_` in der Eingabe sind normale Zeichen.",
+          "text": "Die Suche nutzt die Spalte `search_text`. `%` und `_` in der Eingabe sind normale Zeichen. Auch eine Adresse mit kodierten Zeichen, die aus der Liste kopiert ist, findet ihren Link.",
           "source": "AC-3.1"
         },
         {
@@ -499,7 +500,7 @@
         }
       ],
       "outOfScope": "Die Weboberfläche (TASK-3). Tags lassen sich nachträglich weder ändern noch löschen.",
-      "verify": "Führe `npm run check` aus und zeige die Ausgabe. Die Tests aus TASK-1 laufen unverändert weiter."
+      "verify": "Führe `npm run check` aus und zeige die Ausgabe. An den Tests aus TASK-1 ändert sich nur, dass `tags` in den Antworten dazukommt."
     },
     {
       "id": "TASK-3",

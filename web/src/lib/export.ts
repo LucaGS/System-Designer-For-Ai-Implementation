@@ -28,17 +28,20 @@ export interface ExportFile {
 const MAX_DIAGRAM_ELEMENTS = 80;
 const MAX_FILES = 10;
 
-/** Expects a design in which `checkDesign` finds no errors. */
-export function exportFiles(design: Design): ExportFile[] {
+/**
+ * Expects a design in which `checkDesign` finds no errors. With `fromApp` Claude Code fetches the tasks
+ * from the app, so there are no files for them.
+ */
+export function exportFiles(design: Design, fromApp = false): ExportFile[] {
   const { ordered } = inOrder(design);
   const tasks = ordered.map((id) => design.tasks.find((task) => task.id === id)!);
   const digits = Math.max(2, String(tasks.length).length);
   return [
-    { path: rulesPath(design), content: rules(design) },
+    { path: rulesPath(design), content: rules(design, fromApp) },
     ...ownRules(design),
     { path: 'docs/entwurf.md', content: overview(design) },
     { path: 'docs/entscheidungen.md', content: decisions(design) },
-    ...tasks.map((task, index) => ({
+    ...(fromApp ? [] : tasks).map((task, index) => ({
       path: `prompts/${String(index + 1).padStart(digits, '0')}-${slug(task.title) || slug(task.id)}.md`,
       content: prompt(design, task),
       task: task.id,
@@ -85,7 +88,7 @@ export function slug(text: string): string {
     .replace(/^-|-$/g, '');
 }
 
-function rules(design: Design): string {
+function rules(design: Design, fromApp: boolean): string {
   const { project, tasks } = design;
   const commands = project.commands?.filter(({ command }) => command) ?? [];
   // This file takes up context in every session, so a long list is cut down to what concerns several parts.
@@ -94,7 +97,7 @@ function rules(design: Design): string {
   return page(
     `# ${project.name}`,
     sentence(project.goal),
-    `Der Entwurf steht in \`docs/entwurf.md\`, die Begründungen in \`docs/entscheidungen.md\`. IDs wie \`REQ-1\` oder \`${tasks[0]?.id ?? 'TASK-1'}\` verweisen dorthin oder auf die Aufgaben in \`prompts/\`.`,
+    `Der Entwurf steht in \`docs/entwurf.md\`, die Begründungen in \`docs/entscheidungen.md\`. IDs wie \`REQ-1\` oder \`${tasks[0]?.id ?? 'TASK-1'}\` verweisen dorthin oder auf die Aufgaben ${fromApp ? 'im System Designer, die der MCP-Server „aufgaben“ liefert' : 'in \`prompts/\`'}.`,
     commands.length > 0 &&
       `## Befehle\n\n${list(commands.map(({ name, command }) => (name ? `${name}: \`${command}\`` : `\`${command}\``)))}`,
     general.length > 0 &&
@@ -375,7 +378,7 @@ export function releaseTasks(design: Design): ReleasedTask[] {
       dependsOn: task.dependsOn,
       criteria: criteria.map(({ id, text }) => ({ id, text })),
       text: page(
-        prompt(design, task).trim(),
+        prompt(design, task, true).trim(),
         '# Auszug aus dem Entwurf',
         ...[...own, ...around].map((element) => describe(design, element)),
         ...relevant.map((decision) => describeDecision(design, decision)),
@@ -419,7 +422,8 @@ function fingerprint(parts: unknown[]): string {
   return [a, b].map((half) => (half >>> 0).toString(16).padStart(8, '0')).join('');
 }
 
-function prompt(design: Design, task: Task): string {
+/** With `complete` the parts of the design follow the prompt, so there is nothing to look up. */
+function prompt(design: Design, task: Task, complete = false): string {
   const { elements } = indexOf(design);
   const { built, inside, touched, relevant, requirements, criteria } = subject(design, task);
   const { ordered } = inOrder(design);
@@ -466,7 +470,7 @@ function prompt(design: Design, task: Task): string {
     ]),
     `# ${task.title}`,
     `## Ziel\n\n${sentence(task.goal)}`,
-    `## Vorher lesen\n\n${list([
+    !complete && `## Vorher lesen\n\n${list([
       `\`docs/entwurf.md\`: ${[...requirements.map(({ id }) => id), ...built.map(({ id }) => id), ...inside.map(({ id }) => id), ...neighbours].join(', ') || 'Ziel und Diagramm'}`,
       ...(relevant.length > 0 ? [`\`docs/entscheidungen.md\`: ${relevant.map(({ id }) => id).join(', ')}`] : []),
     ])}`,
@@ -484,7 +488,7 @@ function prompt(design: Design, task: Task): string {
     ]) || 'Keine weiteren.'}`,
     task.outOfScope.trim() && `## Nicht Teil dieser Aufgabe\n\n${sentence(task.outOfScope)}`,
     criteria.length > 0 &&
-      `## Fertig, wenn\n\nPrüfe jeden Punkt mit einem Test, der die ID im Namen trägt, zum Beispiel \`AC-1.1\` oder, wo das nicht geht, \`ac_1_1\`. Wo kein automatischer Test möglich ist, beschreibe, wie du ihn geprüft hast.\n\n${lines(criteria.map(({ id, text }) => `- [ ] **${id}** ${text}`))}`,
+      `## Fertig, wenn\n\nPrüfe jeden Punkt mit einem Test, der die ID im Namen trägt, zum Beispiel \`${criteria[0]!.id}\` oder, wo das nicht geht, \`${criteria[0]!.id.toLowerCase().replace(/\W/g, '_')}\`. Wo kein automatischer Test möglich ist, beschreibe, wie du ihn geprüft hast.\n\n${lines(criteria.map(({ id, text }) => `- [ ] **${id}** ${text}`))}`,
     `## Nachweis\n\n${sentence(task.verify)}`,
   );
 }

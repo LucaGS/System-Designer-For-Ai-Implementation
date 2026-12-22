@@ -29,6 +29,13 @@ test('the example in the docs is what the export creates', () => {
   for (const { path, content } of files) expect(readFileSync(new URL(path, target), 'utf8'), path).toBe(content);
 });
 
+test('tasks from the app do not point to files that only the download has', () => {
+  const files = exportFiles(example, true);
+  expect(files.map(({ path }) => path)).toEqual(['CLAUDE.md', 'docs/entwurf.md', 'docs/entscheidungen.md']);
+  expect(files[0]!.content).not.toContain('prompts/');
+  for (const { text } of releaseTasks(example)) expect(text).not.toContain('## Vorher lesen');
+});
+
 test('the example can be exported without findings', () => {
   expect(checkDesign(example)).toEqual([]);
 });
