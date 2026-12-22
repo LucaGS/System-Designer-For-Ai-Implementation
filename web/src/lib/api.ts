@@ -49,6 +49,39 @@ export interface StoredDesign {
   access: Access;
 }
 
+export interface AiQuestion {
+  question: string;
+  options?: string[];
+  blocking?: boolean;
+}
+
+export interface AiAnswer {
+  reply: string;
+  questions: AiQuestion[];
+  /** What the AI made of the design. Missing if it changed nothing. */
+  design: Design | null;
+  /** The tool calls that led to it. */
+  calls: { name: string; args: unknown }[];
+}
+
+export interface AiRequest {
+  message: string;
+  /** The version of the design that the AI should read. */
+  version: number;
+  place: string;
+  history: { role: 'user' | 'assistant'; text: string }[];
+}
+
+/** A key for the MCP server. */
+export interface Token {
+  id: string;
+  name: string;
+  /** Name of the only design the key reaches. */
+  design: string | null;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
 export class ApiError extends Error {
   constructor(
     readonly code: string,
@@ -59,10 +92,16 @@ export class ApiError extends Error {
 }
 
 async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const response = await request(method, path, body);
+  return response.status === 204 ? (undefined as T) : response.json();
+}
+
+async function request(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(`/api${path}`, {
       method,
+      ...(signal && { signal }),
       ...(body !== undefined && {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),
@@ -78,7 +117,43 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<T>
       error?.message ?? `Der Server hat mit dem Fehler ${response.status} geantwortet.`,
     );
   }
-  return response.status === 204 ? (undefined as T) : response.json();
+  return response;
+}
+
+/** Reads a stream of server-sent events, each with JSON as its data. */
+export async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<{ event: string; data: any }> {
+  let rest = '';
+  const decoder = new TextDecoder();
+  const reader = body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    rest += decoder.decode(value, { stream: true });
+    const blocks = rest.split('\n\n');
+    rest = blocks.pop()!;
+    for (const block of blocks) {
+      const lines = block.split('\n');
+      const read = (field: string) => lines.find((line) => line.startsWith(`${field}: `))?.slice(field.length + 2);
+      const event = read('event');
+      // Lines that start with a colon only keep the connection open.
+      if (event) yield { event, data: JSON.parse(read('data') ?? 'null') };
+    }
+  }
+}
+
+/** Building a design takes minutes, so the server reports every step on the way to the answer. */
+async function assist(id: string, body: AiRequest, onstep: (title: string) => void, signal: AbortSignal): Promise<AiAnswer> {
+  const response = await request('POST', `/designs/${id}/assist`, body, signal);
+  try {
+    for await (const { event, data } of readEvents(response.body!)) {
+      if (event === 'answer') return data;
+      if (event === 'error') throw new ApiError(data.error.code, data.error.message);
+      if (event === 'step') onstep(data);
+    }
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+  }
+  throw new ApiError('offline', 'Die Verbindung ist abgebrochen. Frage noch einmal.');
 }
 
 /** Links carry their token after the #, so it does not end up in the logs of any server. */
@@ -110,6 +185,13 @@ export const api = {
   update: (id: string, version: number, document: Design) =>
     send<{ version: number }>('PUT', `/designs/${id}`, { version, document }),
   remove: (id: string) => send<void>('DELETE', `/designs/${id}`),
+  version: (id: string) => send<{ version: number }>('GET', `/designs/${id}/version`),
+  assist,
+
+  tokens: () => send<Token[]>('GET', '/account/tokens'),
+  createToken: (name: string, designId?: string) =>
+    send<{ token: string }>('POST', '/account/tokens', { name, designId }),
+  removeToken: (id: string) => send<void>('DELETE', `/account/tokens/${id}`),
 
   sharing: (id: string) => send<Sharing>('GET', `/designs/${id}/sharing`),
   share: (id: string, name: string, role: Role) =>

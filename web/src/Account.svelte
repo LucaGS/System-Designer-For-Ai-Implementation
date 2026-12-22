@@ -1,5 +1,6 @@
 <script lang="ts">
   import { MIN_PASSWORD, api, type Me } from './lib/api';
+  import Tokens from './Tokens.svelte';
 
   let { me }: { me: Me } = $props();
 
@@ -70,6 +71,8 @@
 
   {#if message}<p role="status">{message}</p>{/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
+
+  <Tokens />
 </main>
 
 <style>

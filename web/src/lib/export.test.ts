@@ -77,7 +77,7 @@ test('modules belong to the task of their service', () => {
   let [design, id] = model.addElement(example, 'module', 'EL-3');
   design = model.updateElement(design, id, { name: 'Suche' });
   expect(checkDesign(design)).toEqual([]);
-  expect(contentOf(design, 'prompts/01-links-speichern-und-auflisten.md')).toContain(`EL-5, ${id}, EL-2`);
+  expect(contentOf(design, 'prompts/01-links-speichern-und-auflisten.md')).toContain(`EL-5, ${id}\n`);
 });
 
 test('tasks are ordered by what they depend on', () => {

@@ -22,6 +22,7 @@ RUN touch src/main.rs src/lib.rs && cargo build --release --locked
 FROM debian:bookworm-slim
 COPY --from=server /app/server/target/release/server /usr/local/bin/server
 COPY --from=web /app/web/dist /srv/web
-ENV WEB_DIR=/srv/web
+COPY --from=web /app/web/dist-engine/engine.js /srv/engine.js
+ENV WEB_DIR=/srv/web ENGINE_FILE=/srv/engine.js
 USER nobody
 CMD ["server"]

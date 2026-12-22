@@ -14,13 +14,13 @@ Links lassen sich mit Tags speichern, nach einem Tag filtern und durchsuchen.
 
 ## Vorher lesen
 
-- `docs/entwurf.md`: REQ-2, REQ-3, EL-3, EL-4, EL-6, EL-2, EL-5
+- `docs/entwurf.md`: REQ-2, REQ-3, EL-3, EL-4, EL-6, EL-5
 - `docs/entscheidungen.md`: DEC-1, DEC-3, DEC-4
 
 ## Vorgaben
 
 - Diese Aufgabe baut EL-6 Tag und erweitert EL-3 API-Server und EL-4 SQLite-Datei. Namen, Ein- und Ausgaben, Felder und Regeln stehen im Entwurf. Schränkt ein Punkt unten sie für diese Aufgabe ein, gilt der Punkt.
-- Von EL-2 Weboberfläche und EL-5 Link zählt hier nur die Schnittstelle.
+- Von EL-5 Link zählt hier nur die Schnittstelle.
 - Erweitere `POST /api/links` um `tags` und `GET /api/links` um `tag` und `q`. Ergänze `GET /api/tags` (EL-3).
 - Link und Tags werden zusammen gespeichert oder gar nicht (EL-4).
 - Die Suche nutzt die Spalte `search_text`. `%` und `_` in der Eingabe sind normale Zeichen (AC-3.1).

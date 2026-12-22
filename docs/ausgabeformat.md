@@ -1,9 +1,10 @@
 # Ausgabeformat
 
-Der Export ist ein Ordner, dessen Inhalt man in ein leeres Repository legt. Ein vollständiges Beispiel steht in [`beispiel-link-sammlung/export`](beispiel-link-sammlung/export).
+Der Export ist ein Ordner, dessen Inhalt man in ein leeres Repository legt. Nach einem Import kommt er in das bestehende Repository. Dort heißt die Datei `CLAUDE.md` dann `.claude/rules/entwurf.md`, damit sie eine vorhandene `CLAUDE.md` nicht ersetzt. Claude Code [lädt beide](https://code.claude.com/docs/en/memory). Ein vollständiges, von der App erzeugtes Beispiel steht in [`beispiel-link-sammlung/export`](beispiel-link-sammlung/export).
 
 ```text
 CLAUDE.md                 lädt Claude Code in jeder Sitzung
+.claude/rules/*.md       eigene Regeln, unverändert
 docs/entwurf.md           Ziel, Anforderungen, Diagramm, Bausteine
 docs/entscheidungen.md    Entscheidungen mit Begründung und Alternativen
 prompts/01-….md           eine Datei je Aufgabe, in Reihenfolge
@@ -14,7 +15,7 @@ prompts/01-….md           eine Datei je Aufgabe, in Reihenfolge
 Pro Prompt-Datei eine neue Claude-Code-Sitzung starten:
 
 ```text
-Setze @prompts/01-links-speichern.md um.
+Setze @prompts/01-links-speichern-und-auflisten.md um.
 ```
 
 Nach jeder Aufgabe prüft man das Ergebnis und committet, bevor die nächste beginnt.
@@ -49,4 +50,5 @@ Die Kopfdaten sind für die App und für Menschen gedacht. Claude Code behandelt
 - Jede Vorgabe nennt ihre ID in Klammern.
 - Jede Aufgabe hat eine Prüfung mit eindeutigem Ergebnis. [Anthropic empfiehlt das](https://code.claude.com/docs/en/best-practices), weil Claude Fehler dann selbst findet und behebt.
 - Eine Aufgabe ist so groß, dass man ihr Ergebnis in einem Durchgang prüfen kann.
-- Der Export übernimmt die Sprache des Entwurfs. Bezeichner im Code sind Englisch.
+- Überschriften und feste Sätze sind Deutsch, alles andere steht in der Sprache des Entwurfs. Bezeichner im Code sind Englisch.
+- Derselbe Entwurf ergibt immer denselben Text.

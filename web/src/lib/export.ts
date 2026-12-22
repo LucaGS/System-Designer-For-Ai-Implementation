@@ -328,19 +328,24 @@ function prompt(design: Design, task: Task): string {
   const relevant = design.decisions.filter(({ id, affects }) => sources.has(id) || affects.some((item) => touched.has(item)));
   const requirements = design.requirements.filter(({ criteria }) => criteria.some(({ id }) => task.criteria.includes(id)));
   const criteria = requirements.flatMap((item) => item.criteria).filter(({ id }) => task.criteria.includes(id));
-  const neighbours = new Set(
-    design.relations.flatMap(({ from, to }) => {
-      if (touched.has(from) === touched.has(to)) return [];
-      const other = touched.has(from) ? to : from;
-      const kind = elements.get(other)?.kind;
-      return kind && kind !== 'actor' ? [other] : [];
-    }),
-  );
   const { ordered } = inOrder(design);
   const earlier = new Set(
     design.tasks
       .filter(({ id }) => ordered.indexOf(id) < ordered.indexOf(task.id))
       .flatMap(({ builds }) => builds),
+  );
+  const later = new Set(
+    design.tasks.flatMap(({ builds }) => builds).filter((id) => !task.builds.includes(id) && !earlier.has(id)),
+  );
+  const neighbours = new Set(
+    design.relations.flatMap(({ from, to }) => {
+      if (touched.has(from) === touched.has(to)) return [];
+      const other = touched.has(from) ? to : from;
+      const neighbour = elements.get(other);
+      // What only a later task builds would distract here.
+      const matters = neighbour && neighbour.kind !== 'actor' && (neighbour.origin || !later.has(other));
+      return matters ? [other] : [];
+    }),
   );
   const isThere = ({ id, origin }: Element) => origin !== undefined || earlier.has(id);
   const added = built.filter((element) => !isThere(element)).map(({ id }) => id);

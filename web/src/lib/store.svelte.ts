@@ -4,6 +4,7 @@ import { upgrade } from './upgrade';
 
 const SAVE_DELAY_MS = 800;
 const RETRY_DELAY_MS = 5000;
+const WATCH_INTERVAL_MS = 3000;
 const MAX_UNDO_STEPS = 200;
 
 export type SaveState = 'saved' | 'pending' | 'failed' | 'conflict' | 'signed-out' | 'no-access';
@@ -31,6 +32,11 @@ export class DesignStore {
     this.design = upgrade(stored.document);
     this.#version = stored.version;
     this.#savedDesign = this.design;
+  }
+
+  /** The version on the server that this window knows. */
+  get version() {
+    return this.#version;
   }
 
   get canUndo() {
@@ -86,6 +92,38 @@ export class DesignStore {
       return;
     }
     await this.#save();
+  }
+
+  /**
+   * Shows what others change, for example an AI that works through the MCP server. Only while
+   * nothing is unsaved here, because otherwise the user has to decide. Returns how to stop.
+   */
+  watch(): () => void {
+    let checking = false;
+    const timer = setInterval(async () => {
+      if (checking || document.hidden || !this.#idle) return;
+      checking = true;
+      // A failed check does not matter, the next one follows soon.
+      await this.#catchUp().catch(() => {});
+      checking = false;
+    }, WATCH_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }
+
+  get #idle() {
+    return this.saveState === 'saved' && !this.#saving && this.design === this.#savedDesign;
+  }
+
+  async #catchUp() {
+    if ((await api.version(this.id)).version === this.#version) return;
+    const stored = await api.read(this.id);
+    if (!this.#idle || stored.version <= this.#version) return;
+    // Undo brings the own state back.
+    this.#past = [...this.#past, this.design].slice(-MAX_UNDO_STEPS);
+    this.#future = [];
+    this.#lastMergeKey = undefined;
+    this.#version = stored.version;
+    this.design = this.#savedDesign = upgrade(stored.document);
   }
 
   #show(design: Design) {

@@ -13,9 +13,9 @@ Regeln stehen als `rules` im Entwurf, mit ID, Dateiname und Inhalt. Rückgängig
 
 ## Wirkung
 
-Vorgesehen sind zwei Stellen, beide gehören zu Schritt 3 des [Plans](plan.md):
+Sie gelten an zwei Stellen:
 
-1. Die KI in der App bekommt die Regeln beim Entwerfen. Widerspricht eine Regel dem Entwurf, fragt sie nach. Von sich aus ändert sie keine Regel.
+1. Die KI in der App und KI-Programme am [MCP-Server](ki-und-mcp.md) bekommen die Regeln beim Entwerfen. Widerspricht eine Regel dem Entwurf, sollen sie nachfragen. Ändern können sie keine Regel, dafür gibt es kein Werkzeug.
 2. Der Export legt jede Regel unverändert unter `.claude/rules/` ab. [Claude Code lädt diesen Ordner von selbst](https://code.claude.com/docs/en/memory).
 
 Ohne weitere Angabe gilt eine Regel immer. Mit `paths` in den Kopfdaten lädt Claude Code sie nur, wenn es mit passenden Dateien arbeitet:

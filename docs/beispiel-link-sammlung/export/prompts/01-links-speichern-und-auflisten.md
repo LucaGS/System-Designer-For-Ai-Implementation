@@ -14,13 +14,12 @@ Das Projekt ist eingerichtet, und über die API lassen sich Links speichern und 
 
 ## Vorher lesen
 
-- `docs/entwurf.md`: REQ-1, EL-3, EL-4, EL-5, EL-2, EL-6
+- `docs/entwurf.md`: REQ-1, EL-3, EL-4, EL-5
 - `docs/entscheidungen.md`: DEC-1, DEC-3, DEC-4
 
 ## Vorgaben
 
 - Diese Aufgabe baut EL-3 API-Server, EL-4 SQLite-Datei und EL-5 Link. Namen, Ein- und Ausgaben, Felder und Regeln stehen im Entwurf. Schränkt ein Punkt unten sie für diese Aufgabe ein, gilt der Punkt.
-- Von EL-2 Weboberfläche und EL-6 Tag zählt hier nur die Schnittstelle.
 - Richte das Projekt mit dem Stack aus dem Entwurf ein. `npm run check` und `npm run dev` funktionieren wie in `CLAUDE.md` beschrieben (Stack).
 - Setze `POST /api/links` und `GET /api/links` um, vorerst ohne `tags`, `tag` und `q`. Auch die Antworten enthalten noch keine `tags` (EL-3).
 - Die Datenbankdatei und ihr Ordner entstehen beim ersten Start von selbst. Tests nutzen eine Datenbank im Speicher (EL-4).
