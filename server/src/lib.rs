@@ -1,5 +1,6 @@
 mod assist;
 mod auth;
+mod build;
 mod designs;
 mod engine;
 mod error;
@@ -17,7 +18,7 @@ use axum::{
     extract::{DefaultBodyLimit, State},
     http::{HeaderValue, StatusCode, header},
     middleware,
-    routing::{delete, get, patch, post, put},
+    routing::{any_service, delete, get, patch, post, put},
 };
 use jsonschema::Validator;
 use sqlx::PgPool;
@@ -35,6 +36,7 @@ pub use engine::Engine;
 use error::ApiError;
 pub use gemini::{DEFAULT_MODEL as DEFAULT_GEMINI_MODEL, DEFAULT_URL as GEMINI_URL};
 use password::Passwords;
+use tokens::Purpose;
 
 /// An import can hold up to about 100 MB in memory, so only a few run at once.
 const MAX_IMPORTS: usize = 2;
@@ -109,6 +111,18 @@ pub fn router(state: AppState, web_dir: &Path) -> Router {
         .route("/account/tokens/{id}", delete(tokens::remove))
         .route("/designs/{id}/version", get(designs::version))
         .route("/designs/{id}/assist", post(assist::ask))
+        .route(
+            "/designs/{id}/build",
+            get(build::read).put(build::set_release),
+        )
+        .route(
+            "/designs/{id}/build/tasks/{task_id}",
+            patch(build::set_status),
+        )
+        .route(
+            "/designs/{id}/build/questions/{question_id}",
+            put(build::set_answer),
+        )
         .route("/designs/{id}/sharing", get(sharing::read))
         .route("/designs/{id}/shares", put(sharing::set_share))
         .route(
@@ -137,13 +151,24 @@ pub fn router(state: AppState, web_dir: &Path) -> Router {
         .fallback(|| async { ApiError::NotFound })
         .layer(cache_control("no-store"));
 
+    let with_key =
+        |purpose| middleware::from_fn_with_state((state.clone(), purpose), tokens::require_token);
+    let server = mcp::Server {
+        state: state.clone(),
+    };
+    let builder = build::Server {
+        state: state.clone(),
+    };
     let mcp = Router::new()
-        .route_service("/mcp", mcp::service(state.clone()))
-        .layer(DefaultBodyLimit::max(MAX_DOCUMENT_BYTES))
-        .layer(middleware::from_fn_with_state(
-            state.clone(),
-            tokens::require_token,
-        ));
+        .route(
+            "/mcp",
+            any_service(mcp::service(server)).layer(with_key(Purpose::Design)),
+        )
+        .route(
+            "/mcp/build",
+            any_service(mcp::service(builder)).layer(with_key(Purpose::Build)),
+        )
+        .layer(DefaultBodyLimit::max(MAX_DOCUMENT_BYTES));
 
     // Vite puts a content hash into every file name below /assets.
     let assets = Router::new()

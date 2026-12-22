@@ -6,6 +6,7 @@ import {
   SYSTEM,
   indexOf,
   type Cardinality,
+  type Decision,
   type Design,
   type Element,
   type ElementKind,
@@ -292,28 +293,31 @@ function diagrams(design: Design): string {
   return blocks.length > 0 ? `## Diagramm\n\n${blocks.join('\n\n')}` : '';
 }
 
-function decisions(design: Design): string {
+function describeDecision(design: Design, { id, title, reason, alternatives, affects }: Decision): string {
   const { elements, operations, fields } = indexOf(design);
   const nameOf = (id: string) =>
     (elements.get(id) ?? operations.get(id)?.operation ?? fields.get(id)?.field)?.name ?? '';
+  const sources = design.questions.filter(({ resultsIn }) => resultsIn?.includes(id)).map((item) => item.id);
+  return `## ${id} ${title}\n\n${list([
+    ...(affects.length > 0 ? [`**Betrifft:** ${affects.map((item) => `${item} ${nameOf(item)}`.trim()).join(', ')}`] : []),
+    ...(sources.length > 0 ? [`**Entstanden aus:** ${sources.join(', ')}`] : []),
+    `**Grund:** ${sentence(reason)}`,
+    ...alternatives.map(({ option, rejectedBecause }) =>
+      rejectedBecause ? `**Verworfen:** ${option}. ${sentence(rejectedBecause)}` : `**Verworfen:** ${sentence(option)}`,
+    ),
+  ])}`;
+}
+
+function decisions(design: Design): string {
   return page(
     '# Entscheidungen',
     design.decisions.length === 0 && 'Es sind keine festgehalten.',
-    ...design.decisions.map(({ id, title, reason, alternatives, affects }) => {
-      const sources = design.questions.filter(({ resultsIn }) => resultsIn?.includes(id)).map((item) => item.id);
-      return `## ${id} ${title}\n\n${list([
-        ...(affects.length > 0 ? [`**Betrifft:** ${affects.map((item) => `${item} ${nameOf(item)}`.trim()).join(', ')}`] : []),
-        ...(sources.length > 0 ? [`**Entstanden aus:** ${sources.join(', ')}`] : []),
-        `**Grund:** ${sentence(reason)}`,
-        ...alternatives.map(({ option, rejectedBecause }) =>
-          rejectedBecause ? `**Verworfen:** ${option}. ${sentence(rejectedBecause)}` : `**Verworfen:** ${sentence(option)}`,
-        ),
-      ])}`;
-    }),
+    ...design.decisions.map((decision) => describeDecision(design, decision)),
   );
 }
 
-function prompt(design: Design, task: Task): string {
+/** What a task is about: the elements it builds, the decisions on them and the criteria it proves. */
+function subject(design: Design, task: Task) {
   const { elements } = indexOf(design);
   const built = task.builds.flatMap((id) => elements.get(id) ?? []);
   const inside = design.elements.filter(({ parent, kind }) => kind === 'module' && parent && task.builds.includes(parent));
@@ -328,6 +332,96 @@ function prompt(design: Design, task: Task): string {
   const relevant = design.decisions.filter(({ id, affects }) => sources.has(id) || affects.some((item) => touched.has(item)));
   const requirements = design.requirements.filter(({ criteria }) => criteria.some(({ id }) => task.criteria.includes(id)));
   const criteria = requirements.flatMap((item) => item.criteria).filter(({ id }) => task.criteria.includes(id));
+  return { built, inside, touched, relevant, requirements, criteria };
+}
+
+export interface ReleasedTask {
+  id: string;
+  title: string;
+  dependsOn: string[];
+  criteria: { id: string; text: string }[];
+  /** The prompt together with the parts of the design it refers to. */
+  text: string;
+  /** Changes when the task would have to be done differently. */
+  fingerprint: string;
+}
+
+/** What Claude Code gets when it fetches its tasks from the app. Expects a design without errors. */
+export function releaseTasks(design: Design): ReleasedTask[] {
+  return inOrder(design).ordered.map((id) => {
+    const task = design.tasks.find((item) => item.id === id)!;
+    const { built, inside, relevant, criteria } = subject(design, task);
+    const fields = new Set(
+      [...built, ...inside].flatMap(({ operations = [] }) =>
+        operations.flatMap(({ inputs = [], outputs = [] }) => [...inputs, ...outputs].flatMap(({ field }) => field ?? [])),
+      ),
+    );
+    const own = new Set([...built, ...inside]);
+    const next = new Set(
+      design.relations.flatMap(({ from, to }) => [
+        ...(task.builds.includes(from) ? [to] : []),
+        ...(task.builds.includes(to) ? [from] : []),
+      ]),
+    );
+    const around = design.elements.filter(
+      (element) =>
+        !own.has(element) &&
+        element.kind !== 'actor' &&
+        (next.has(element.id) || element.fields?.some((field) => fields.has(field.id))),
+    );
+    return {
+      id,
+      title: task.title,
+      dependsOn: task.dependsOn,
+      criteria: criteria.map(({ id, text }) => ({ id, text })),
+      text: page(
+        prompt(design, task).trim(),
+        '# Auszug aus dem Entwurf',
+        ...[...own, ...around].map((element) => describe(design, element)),
+        ...relevant.map((decision) => describeDecision(design, decision)),
+      ),
+      fingerprint: fingerprint([
+        [task.title, task.goal, task.outOfScope, task.verify, task.constraints.map(({ text }) => text)],
+        criteria.map(({ id, text }) => [id, text]),
+        [...own].map(({ id, kind, name, description, operations = [], fields = [] }) => [
+          [id, kind, name, description],
+          operations.map(({ name, input, inputs, output, outputs, errors }) => [name, input, values(inputs), output, values(outputs), errors]),
+          fields.map(({ name, type, rule }) => [name, type, rule]),
+        ]),
+        relevant.map(({ id, title, reason }) => [id, title, reason]),
+        // Rules of fields that lie in other elements but pass through the operations of this task.
+        [...fields].map((field) => {
+          const found = indexOf(design).fields.get(field)?.field;
+          return [field, found?.name, found?.type, found?.rule];
+        }),
+      ]),
+    };
+  });
+}
+
+const values = (params: Param[] = []) =>
+  params.map(({ name, field, type, rule, optional }) => [name, field, type, rule, optional]);
+
+/**
+ * A short sum of lists of texts, not made to withstand attacks. Takes lists and no objects, because the
+ * database does not keep the order of keys.
+ */
+function fingerprint(parts: unknown[]): string {
+  let a = 0xdeadbeef;
+  let b = 0x41c6ce57;
+  for (const char of JSON.stringify(parts)) {
+    const code = char.codePointAt(0)!;
+    a = Math.imul(a ^ code, 2654435761);
+    b = Math.imul(b ^ code, 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return [a, b].map((half) => (half >>> 0).toString(16).padStart(8, '0')).join('');
+}
+
+function prompt(design: Design, task: Task): string {
+  const { elements } = indexOf(design);
+  const { built, inside, touched, relevant, requirements, criteria } = subject(design, task);
   const { ordered } = inOrder(design);
   const earlier = new Set(
     design.tasks

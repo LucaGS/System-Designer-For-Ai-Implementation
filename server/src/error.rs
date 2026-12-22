@@ -21,6 +21,8 @@ pub enum ApiError {
     NotFound,
     Conflict,
     InvalidDocument(String),
+    /// The design still misses something. The text says where to look.
+    NotReleasable(String),
     Import(importer::github::Error),
     /// The server has no API key.
     AiMissing,
@@ -119,6 +121,9 @@ impl ApiError {
                 "invalid_document",
                 format!("Der Entwurf hat nicht die erwartete Form: {detail}"),
             ),
+            Self::NotReleasable(message) => {
+                (StatusCode::UNPROCESSABLE_ENTITY, "not_releasable", message)
+            }
             Self::Import(error) => {
                 use importer::github::Error;
                 let status = match error {

@@ -27,22 +27,21 @@ use crate::{
 
 const GUIDE: &str = include_str!("ai_guide.md");
 
-pub type Service = StreamableHttpService<Server, NeverSessionManager>;
+pub type Service<S> = StreamableHttpService<S, NeverSessionManager>;
 
 /// Every request stands on its own, so it does not matter which instance of the server answers.
-pub fn service(state: AppState) -> Service {
+pub fn service<S: ServerHandler + Clone>(server: S) -> Service<S> {
     let config = StreamableHttpServerConfig::default()
         .with_legacy_session_mode(false)
         .with_json_response(true)
         // Guards servers without sign-in against other websites. Here every request needs a key.
         .disable_allowed_hosts();
-    let server = Server { state };
     StreamableHttpService::new(move || Ok(server.clone()), Arc::default(), config)
 }
 
 #[derive(Clone)]
 pub struct Server {
-    state: AppState,
+    pub state: AppState,
 }
 
 impl ServerHandler for Server {
@@ -166,12 +165,12 @@ impl Server {
     }
 }
 
-fn explain(error: ApiError) -> String {
+pub fn explain(error: ApiError) -> String {
     let body = error.body();
     body["error"]["message"].as_str().unwrap_or_default().into()
 }
 
-fn caller(context: &RequestContext<RoleServer>) -> Result<Caller, ErrorData> {
+pub fn caller(context: &RequestContext<RoleServer>) -> Result<Caller, ErrorData> {
     context
         .extensions
         .get::<Parts>()
@@ -180,7 +179,7 @@ fn caller(context: &RequestContext<RoleServer>) -> Result<Caller, ErrorData> {
         .ok_or_else(|| ErrorData::internal_error("missing caller", None))
 }
 
-fn tool(name: &str, title: &str, description: &str, schema: Value, read_only: bool) -> Tool {
+pub fn tool(name: &str, title: &str, description: &str, schema: Value, read_only: bool) -> Tool {
     let Value::Object(schema) = schema else {
         unreachable!("schemas of tools are objects")
     };

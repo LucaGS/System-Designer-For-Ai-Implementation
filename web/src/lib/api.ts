@@ -72,10 +72,39 @@ export interface AiRequest {
   history: { role: 'user' | 'assistant'; text: string }[];
 }
 
+export type BuildStatus = 'open' | 'working' | 'reported' | 'accepted';
+
+/** A released task and how far Claude Code is with it. */
+export interface BuildTask {
+  id: string;
+  title: string;
+  status: BuildStatus;
+  /** Tasks that have to be done before. */
+  waitsFor: string[];
+  /** Of the task in the release, see `releaseTasks`. */
+  fingerprint: string;
+  /** Of the task as it was built. */
+  builtFingerprint: string | null;
+  summary: string | null;
+  commit: string | null;
+  updatedAt: string | null;
+  criteria: { id: string; text: string; evidence: string | null }[];
+  questions: { id: string; question: string; answer: string | null }[];
+}
+
+export interface BuildState {
+  released: { version: number; at: string; by: string; own: boolean } | null;
+  tasks: BuildTask[];
+}
+
+/** What a key is for: changing designs or fetching the tasks of one. */
+export type Purpose = 'design' | 'build';
+
 /** A key for the MCP server. */
 export interface Token {
   id: string;
   name: string;
+  purpose: Purpose;
   /** Name of the only design the key reaches. */
   design: string | null;
   createdAt: string;
@@ -189,9 +218,17 @@ export const api = {
   assist,
 
   tokens: () => send<Token[]>('GET', '/account/tokens'),
-  createToken: (name: string, designId?: string) =>
-    send<{ token: string }>('POST', '/account/tokens', { name, designId }),
+  createToken: (name: string, designId?: string, purpose: Purpose = 'design') =>
+    send<{ token: string }>('POST', '/account/tokens', { name, designId, purpose }),
   removeToken: (id: string) => send<void>('DELETE', `/account/tokens/${id}`),
+
+  build: (id: string) => send<BuildState>('GET', `/designs/${id}/build`),
+  /** Lets Claude Code build this version of the design. */
+  release: (id: string, version: number) => send<void>('PUT', `/designs/${id}/build`, { version }),
+  setTaskStatus: (id: string, task: string, status: 'accepted' | 'open') =>
+    send<void>('PATCH', `/designs/${id}/build/tasks/${task}`, { status }),
+  answer: (id: string, question: string, answer: string) =>
+    send<void>('PUT', `/designs/${id}/build/questions/${question}`, { answer }),
 
   sharing: (id: string) => send<Sharing>('GET', `/designs/${id}/sharing`),
   share: (id: string, name: string, role: Role) =>
