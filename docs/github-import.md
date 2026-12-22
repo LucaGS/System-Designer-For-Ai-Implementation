@@ -42,7 +42,19 @@ Jeder importierte Baustein trägt in `origin.files` die Dateien, aus denen er st
 - Prompts können unter „Vorher lesen“ die echten Dateien nennen.
 - Der Export muss eine vorhandene `CLAUDE.md` erhalten und ergänzen, statt sie zu ersetzen.
 
-`project.repository` hält den Commit fest. So lässt sich später ein erneuter Import mit dem Entwurf abgleichen, ohne eigene Änderungen zu überschreiben.
+`project.repository` hält den Commit fest, der zuletzt importiert oder abgeglichen wurde.
+
+## Code und Entwurf abgleichen
+
+Unter „Umsetzung“ vergleicht die App ein Repository mit dem Entwurf. Sie liest den Code genauso wie beim Import, ändert am Entwurf aber nichts von selbst. Bei jedem Unterschied entscheidet der Nutzer:
+
+- **In den Entwurf übernehmen** oder **Aus dem Entwurf löschen:** Der Code hat recht. Nur diese eine Stelle ändert sich.
+- **Code anpassen lassen:** Der Entwurf hat recht. Der Unterschied kommt in die Aufgabe „Code an den Entwurf anpassen“, die Claude Code nach der nächsten Freigabe bekommt.
+- **Dasselbe wie:** Ein Baustein heißt im Code anders. Er übernimmt die Dateien als `origin` und wird beim nächsten Mal wiedererkannt.
+
+Verglichen werden Bausteine, Schnittstellen nach Methode und Pfad, Felder, bei importierten Datenobjekten auch deren Typen, und Verbindungen, die nur der Code hat. Bausteine erkennt die App am Namen, an ihren Dateien, an gemeinsamen Schnittstellen oder daran, dass es auf beiden Seiten nur einen dieser Art gibt.
+
+Teile, deren Aufgabe noch nicht umgesetzt ist, zählen nicht als Unterschied. Ein Baustein, den noch kein Import gefunden hat, wird nur als Hinweis genannt, weil auch der Import ihn übersehen haben kann. Regeln, Ein- und Ausgaben sowie Beschreibungen vergleicht die App nicht.
 
 ## Sicherheit
 
@@ -74,5 +86,4 @@ Statt der Adresse geht auch ein lokaler Ordner. Für private Repositories die Um
 ## Nächste Schritte
 
 1. Verbindung zu GitHub in der App, damit private Repositories ohne `GITHUB_TOKEN` am Server gehen
-2. Ergänzung durch Claude, zusammen mit Schritt 3 des [Plans](plan.md)
-3. Erneuter Import mit Abgleich
+2. Ergänzung durch die KI, zusammen mit Schritt 3 des [Plans](plan.md)

@@ -9,6 +9,7 @@ Claude Code holt seine Aufgaben direkt aus der App und meldet dorthin zurück. U
 3. **Umsetzen.** „Setze die nächste Aufgabe um.“ genügt. Claude Code bekommt die Aufgabe zusammen mit dem Auszug aus dem Entwurf, den sie braucht.
 4. **Antworten.** Rückfragen erscheinen bei der Aufgabe, die so lange wartet. Die Antwort steht danach auch bei den Fragen des Entwurfs.
 5. **Abnehmen** oder noch einmal umsetzen lassen.
+6. **Abgleichen.** Nach Änderungen von Hand zeigt der [Vergleich mit dem Code](github-import.md#code-und-entwurf-abgleichen), wo er vom Entwurf abweicht.
 
 ## Stand einer Aufgabe
 

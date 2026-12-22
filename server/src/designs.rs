@@ -125,7 +125,31 @@ pub async fn import(
     Extension(user): Extension<User>,
     Json(body): Json<Import>,
 ) -> Result<(StatusCode, Json<Imported>), ApiError> {
-    let reference = RepoRef::parse(&body.url).map_err(ApiError::Import)?;
+    let (document, warnings) = read_repository(&state, &user, &body.url).await?;
+    let saved = insert(&state, user.id, document).await?;
+    let imported = Imported {
+        id: saved.id,
+        warnings,
+    };
+    Ok((StatusCode::CREATED, Json(imported)))
+}
+
+/// Shows what a repository contains without creating a design, to compare it with one.
+pub async fn scan(
+    State(state): State<AppState>,
+    Extension(user): Extension<User>,
+    Json(body): Json<Import>,
+) -> Result<Json<Value>, ApiError> {
+    let (document, warnings) = read_repository(&state, &user, &body.url).await?;
+    Ok(Json(json!({ "document": document, "warnings": warnings })))
+}
+
+async fn read_repository(
+    state: &AppState,
+    user: &User,
+    url: &str,
+) -> Result<(Value, Vec<String>), ApiError> {
+    let reference = RepoRef::parse(url).map_err(ApiError::Import)?;
     let permit = state.imports.clone().acquire_owned().await;
     // The token can read private repositories of whoever runs the app.
     let token = state.github_token.clone().filter(|_| user.is_admin);
@@ -138,14 +162,8 @@ pub async fn import(
     .await
     .unwrap_or_else(|error| std::panic::resume_unwind(error.into_panic()))
     .map_err(ApiError::Import)?;
-
     let document = serde_json::to_value(result.design).expect("a design is valid JSON");
-    let saved = insert(&state, user.id, document).await?;
-    let imported = Imported {
-        id: saved.id,
-        warnings: result.warnings,
-    };
-    Ok((StatusCode::CREATED, Json(imported)))
+    Ok((document, result.warnings))
 }
 
 /// The same as `emptyDesign` in web/src/lib/model.ts.

@@ -226,6 +226,8 @@ export const api = {
 
   list: () => send<Summary[]>('GET', '/designs'),
   create: (document: Design) => send<{ id: string; version: number }>('POST', '/designs', { document }),
+  /** What is in a repository, in the form of a design. */
+  scan: (url: string) => send<{ document: Design; warnings: string[] }>('POST', '/designs/scan', { url }),
   importFrom: (url: string) =>
     send<{ id: string; warnings: string[] }>('POST', '/designs/import', { url }),
   read: (id: string) => send<StoredDesign>('GET', `/designs/${id}`),
