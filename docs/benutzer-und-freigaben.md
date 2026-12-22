@@ -23,7 +23,7 @@ Der Server prüft diese Rechte bei jeder Anfrage. Wer keinen Zugriff hat, bekomm
 
 ## Öffentlicher Link
 
-Mit dem Link kann jeder den Entwurf ohne Konto lesen. Abgeschaltete Links bleiben ungültig, ein neuer hat eine andere Adresse. Bei importierten Entwürfen fehlen in der öffentlichen Ansicht die Adresse des Repositories und die Dateipfade, weil das Repository privat sein kann.
+Mit dem Link kann jeder den Entwurf ohne Konto lesen. Abgeschaltete Links bleiben ungültig, ein neuer hat eine andere Adresse. Bei importierten Entwürfen fehlen in der öffentlichen Ansicht die Adresse des Repositories und die Dateipfade, weil das Repository privat sein kann. Auch [eigene Regeln](eigene-regeln.md) fehlen dort. Wer den Entwurf mit seinem Konto lesen darf, sieht sie.
 
 ## Import mit `GITHUB_TOKEN`
 

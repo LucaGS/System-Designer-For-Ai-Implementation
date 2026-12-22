@@ -11,6 +11,7 @@ Web-App, mit der man Software als Diagramm entwirft und den Entwurf als `.md`-Da
 | [schema/design.schema.json](schema/design.schema.json) | Dasselbe als JSON Schema |
 | [docs/github-import.md](docs/github-import.md) | Wie aus einem bestehenden Repository ein Entwurf wird |
 | [docs/benutzer-und-freigaben.md](docs/benutzer-und-freigaben.md) | Konten, Rechte und öffentliche Links |
+| [docs/eigene-regeln.md](docs/eigene-regeln.md) | Eigene `.md`-Dateien als feste Vorgaben importieren |
 | [docs/ausgabeformat.md](docs/ausgabeformat.md) | Welche `.md`-Dateien entstehen und wie sie aufgebaut sind |
 | [docs/beispiel-link-sammlung](docs/beispiel-link-sammlung) | Ein Entwurf und sein von Hand geschriebener Export |
 

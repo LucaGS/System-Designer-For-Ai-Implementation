@@ -218,12 +218,16 @@ pub async fn read_public(
             .fetch_optional(&state.pool)
             .await?
             .ok_or(ApiError::NotFound)?;
-    remove_code_references(&mut document);
+    remove_internals(&mut document);
     Ok(Json(PublicDesign { document }))
 }
 
 /// An imported design names its repository and files, and the repository can be private.
-fn remove_code_references(document: &mut Value) {
+/// Rules can be internal guidelines of a company.
+fn remove_internals(document: &mut Value) {
+    if let Some(document) = document.as_object_mut() {
+        document.remove("rules");
+    }
     if let Some(project) = document["project"].as_object_mut() {
         project.remove("repository");
     }

@@ -507,6 +507,38 @@ async fn a_share_can_be_changed_and_ended(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn rules_are_saved_unchanged_and_cannot_leave_their_folder(pool: PgPool) {
+    let client = Client::signed_in(pool).await;
+    let with_rule = |file: &str| {
+        let mut document = example();
+        document["counters"]["RULE"] = json!(1);
+        document["rules"] = json!([{
+            "id": "RULE-1",
+            "file": file,
+            "content": "---\r\npaths: \"src/**\"\r\n---\r\n# Größe\t\n",
+        }]);
+        json!({ "document": document })
+    };
+    let (status, created) = client
+        .send("POST", "/api/designs", Some(with_rule("Prüfung-1.0.md")))
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let path = format!("/api/designs/{}", created["id"].as_str().unwrap());
+    let (_, read) = client.send("GET", &path, None).await;
+    assert_eq!(read["document"], with_rule("Prüfung-1.0.md")["document"]);
+
+    for file in ["../CLAUDE.md", "a/b.md", "a\\b.md", ".md", "rules.txt"] {
+        assert_eq!(
+            client
+                .status("POST", "/api/designs", Some(with_rule(file)))
+                .await,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{file}"
+        );
+    }
+}
+
+#[sqlx::test]
 async fn a_public_link_shows_the_design_until_it_is_removed(pool: PgPool) {
     let owner = Client::signed_in(pool.clone()).await;
     let visitor = Client::anonymous(pool);
@@ -514,6 +546,7 @@ async fn a_public_link_shows_the_design_until_it_is_removed(pool: PgPool) {
     document["project"]["repository"] =
         json!({ "url": "https://github.com/octo/secret", "commit": "a".repeat(40) });
     document["elements"][0]["origin"] = json!({ "files": ["src/secret.rs"] });
+    document["rules"] = json!([{ "id": "RULE-1", "file": "clean-code.md", "content": "# Intern" }]);
     let (status, created) = owner
         .send(
             "POST",
@@ -530,7 +563,7 @@ async fn a_public_link_shows_the_design_until_it_is_removed(pool: PgPool) {
     assert_eq!(first, again);
     let public = format!("/api/public/{}", first["token"].as_str().unwrap());
     let (status, shown) = visitor.send("GET", &public, None).await;
-    // Neither the repository, nor files, nor anything about accounts is public.
+    // Neither the repository, nor files, nor rules, nor anything about accounts is public.
     assert_eq!(
         (status, shown),
         (StatusCode::OK, json!({ "document": example() }))
