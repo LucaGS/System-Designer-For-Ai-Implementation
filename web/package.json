@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && npm run build:engine",
+    "build:engine": "vite build --config vite.engine.config.ts",
     "check": "svelte-check --fail-on-warnings && vitest run",
     "bench": "node bench/large-design.mjs"
   },
