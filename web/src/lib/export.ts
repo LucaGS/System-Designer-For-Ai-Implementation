@@ -14,6 +14,7 @@ import {
   type Relation,
   type Task,
 } from './model';
+import { cleanFileName } from './rules';
 
 export interface ExportFile {
   path: string;
@@ -33,6 +34,7 @@ export function exportFiles(design: Design): ExportFile[] {
   const digits = Math.max(2, String(tasks.length).length);
   return [
     { path: rulesPath(design), content: rules(design) },
+    ...ownRules(design),
     { path: 'docs/entwurf.md', content: overview(design) },
     { path: 'docs/entscheidungen.md', content: decisions(design) },
     ...tasks.map((task, index) => ({
@@ -45,6 +47,17 @@ export function exportFiles(design: Design): ExportFile[] {
 
 /** A repository that already exists can have a CLAUDE.md of its own. Claude Code reads both files. */
 const rulesPath = ({ project }: Design) => (project.repository ? '.claude/rules/entwurf.md' : 'CLAUDE.md');
+
+/** The user's rules go out unchanged. The server accepts any file name, so it is made safe here. */
+function ownRules({ rules = [] }: Design): ExportFile[] {
+  const taken = new Set<string>();
+  return rules.map(({ id, file, content }) => {
+    let name = cleanFileName(file) || `${slug(id)}.md`;
+    if (taken.has(name.toLowerCase())) name = `${name.slice(0, -3)}-${slug(id)}.md`;
+    taken.add(name.toLowerCase());
+    return { path: `.claude/rules/${name}`, content };
+  });
+}
 
 const page = (...blocks: (string | false | undefined)[]) => `${blocks.filter(Boolean).join('\n\n')}\n`;
 const lines = (items: string[]) => items.join('\n');

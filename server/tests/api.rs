@@ -746,7 +746,7 @@ async fn the_ai_builds_on_a_copy_of_the_design(pool: PgPool) {
     let (_, stored) = client.send("GET", &design, None).await;
     assert_eq!(stored["document"], example(), "only the user saves");
 
-    let requests = gemini.requests.lock().unwrap();
+    let requests = gemini.requests.lock().unwrap().clone();
     let first = requests[0]["contents"][0]["parts"][0]["text"]
         .as_str()
         .unwrap();

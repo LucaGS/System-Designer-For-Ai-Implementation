@@ -93,3 +93,18 @@ test('text cannot break tables, diagrams or file names', () => {
   expect(text).toContain('EL-2["Die #quot;Seite#quot;"]');
   expect(slug('../Über: Größe & Maß?')).toBe('ueber-groesse-mass');
 });
+
+test('own rules go out unchanged and cannot leave their folder', () => {
+  const rules = ['clean-code.md', 'Clean-Code.md', '../../entwurf.md'].map((file, index) => ({
+    id: `RULE-${index + 1}`,
+    file,
+    content: `---\npaths: "*.ts"\n---\n${index}`,
+  }));
+  const files = exportFiles({ ...example, rules }).filter(({ path }) => path.startsWith('.claude/'));
+  expect(files.map(({ path }) => path)).toEqual([
+    '.claude/rules/clean-code.md',
+    '.claude/rules/Clean-Code-rule-2.md',
+    '.claude/rules/entwurf-regeln.md',
+  ]);
+  expect(files[1]!.content).toBe(rules[1]!.content);
+});
