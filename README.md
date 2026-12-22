@@ -2,7 +2,7 @@
 
 Web-App, mit der man Software als Diagramm entwirft und den Entwurf als `.md`-Dateien exportiert, die Claude Code Schritt für Schritt umsetzt. Jeder erzeugte Prompt verweist auf die Anforderungen, Bausteine und Entscheidungen, aus denen er entstanden ist.
 
-**Stand:** Der Diagramm-Editor läuft. KI-Unterstützung und Export folgen in Schritt 3 des [Plans](docs/plan.md).
+**Stand:** Alle drei Schritte des [Plans](docs/plan.md) sind gebaut: Diagramm-Editor, KI und Export.
 
 | Datei | Inhalt |
 | --- | --- |
@@ -12,8 +12,9 @@ Web-App, mit der man Software als Diagramm entwirft und den Entwurf als `.md`-Da
 | [docs/github-import.md](docs/github-import.md) | Wie aus einem bestehenden Repository ein Entwurf wird |
 | [docs/benutzer-und-freigaben.md](docs/benutzer-und-freigaben.md) | Konten, Rechte und öffentliche Links |
 | [docs/eigene-regeln.md](docs/eigene-regeln.md) | Eigene `.md`-Dateien als feste Vorgaben importieren |
+| [docs/ki-und-mcp.md](docs/ki-und-mcp.md) | Wie die KI in der App und andere KI-Programme Entwürfe bauen |
 | [docs/ausgabeformat.md](docs/ausgabeformat.md) | Welche `.md`-Dateien entstehen und wie sie aufgebaut sind |
-| [docs/beispiel-link-sammlung](docs/beispiel-link-sammlung) | Ein Entwurf und sein von Hand geschriebener Export |
+| [docs/beispiel-link-sammlung](docs/beispiel-link-sammlung) | Ein Entwurf und sein Export |
 
 ## Lokal starten
 
@@ -32,8 +33,12 @@ Die App läuft dann auf http://localhost:8080. Melde dich als `admin` mit diesem
 | `DATABASE_URL` | Verbindung zu Postgres. Die Tabellen legt der Server beim Start an. |
 | `APP_PASSWORD` | Erstes Passwort des Kontos `admin`, mindestens 12 Zeichen. Nur nötig, solange kein Admin ein Passwort hat. |
 | `GITHUB_TOKEN` | Optional. Damit können Admins auch private Repositories importieren. Ein Token mit Lesezugriff auf die gewünschten Repositories genügt. |
+| `GEMINI_API_KEY` | Optional. Schaltet die KI in der App ein. |
+| `GEMINI_MODEL` | Modell der KI, ohne Angabe `gemini-3.8-flash` |
+| `AI_DAILY_LIMIT` | KI-Anfragen je Konto in 24 Stunden, ohne Angabe 30 |
 | `PORT` | Port des Servers, ohne Angabe 8080 |
 | `WEB_DIR` | Ordner mit dem gebauten Frontend, ohne Angabe `../web/dist` |
+| `ENGINE_FILE` | Prüfregeln, Export und Werkzeuge als JavaScript, ohne Angabe `../web/dist-engine/engine.js`. Entsteht mit `npm run build`. |
 | `INSECURE_COOKIES` | `1` erlaubt die Anmeldung ohne HTTPS, nur für die lokale Entwicklung |
 
 ## Prüfen
@@ -41,7 +46,7 @@ Die App läuft dann auf http://localhost:8080. Melde dich als `admin` mit diesem
 ```sh
 cd web && npm run check      # Typen und Tests des Frontends
 cd importer && cargo test    # Import aus Repositories
-cd server && cargo test      # braucht DATABASE_URL und legt eigene Test-Datenbanken an
+cd server && cargo test      # braucht DATABASE_URL und `npm run build` in web und legt eigene Test-Datenbanken an
 cd web && APP_PASSWORD=… npm run bench   # misst einen Entwurf mit 1.000 Elementen, die App muss laufen
 ```
 

@@ -1,8 +1,13 @@
+mod assist;
 mod auth;
 mod designs;
+mod engine;
 mod error;
+mod gemini;
+mod mcp;
 mod password;
 mod sharing;
+mod tokens;
 mod users;
 
 use std::{path::Path, sync::Arc};
@@ -24,8 +29,11 @@ use tower_http::{
     trace::TraceLayer,
 };
 
+pub use assist::Assistant;
 pub use auth::ensure_admin_password;
+pub use engine::Engine;
 use error::ApiError;
+pub use gemini::{DEFAULT_MODEL as DEFAULT_GEMINI_MODEL, DEFAULT_URL as GEMINI_URL};
 use password::Passwords;
 
 /// An import can hold up to about 100 MB in memory, so only a few run at once.
@@ -41,10 +49,12 @@ pub struct AppState {
     /// Lets imports read private repositories and raises the rate limit of GitHub.
     github_token: Option<Arc<str>>,
     imports: Arc<Semaphore>,
+    engine: Engine,
+    assistant: Option<Assistant>,
 }
 
 impl AppState {
-    pub fn new(pool: PgPool, secure_cookies: bool) -> Self {
+    pub fn new(pool: PgPool, secure_cookies: bool, engine: Engine) -> Self {
         let schema = serde_json::from_str(include_str!("../../schema/design.schema.json"))
             .expect("design schema is valid JSON");
         Self {
@@ -56,11 +66,18 @@ impl AppState {
             secure_cookies,
             github_token: None,
             imports: Arc::new(Semaphore::new(MAX_IMPORTS)),
+            engine,
+            assistant: None,
         }
     }
 
     pub fn with_github_token(mut self, token: Option<String>) -> Self {
         self.github_token = token.filter(|token| !token.is_empty()).map(Into::into);
+        self
+    }
+
+    pub fn with_assistant(mut self, assistant: Option<Assistant>) -> Self {
+        self.assistant = assistant;
         self
     }
 }
@@ -88,6 +105,10 @@ pub fn router(state: AppState, web_dir: &Path) -> Router {
                 .put(designs::update)
                 .delete(designs::delete),
         )
+        .route("/account/tokens", get(tokens::list).post(tokens::create))
+        .route("/account/tokens/{id}", delete(tokens::remove))
+        .route("/designs/{id}/version", get(designs::version))
+        .route("/designs/{id}/assist", post(assist::ask))
         .route("/designs/{id}/sharing", get(sharing::read))
         .route("/designs/{id}/shares", put(sharing::set_share))
         .route(
@@ -116,6 +137,14 @@ pub fn router(state: AppState, web_dir: &Path) -> Router {
         .fallback(|| async { ApiError::NotFound })
         .layer(cache_control("no-store"));
 
+    let mcp = Router::new()
+        .route_service("/mcp", mcp::service(state.clone()))
+        .layer(DefaultBodyLimit::max(MAX_DOCUMENT_BYTES))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            tokens::require_token,
+        ));
+
     // Vite puts a content hash into every file name below /assets.
     let assets = Router::new()
         .fallback_service(ServeDir::new(web_dir.join("assets")))
@@ -130,6 +159,7 @@ pub fn router(state: AppState, web_dir: &Path) -> Router {
     Router::new()
         .route("/healthz", get(health))
         .nest("/api", api)
+        .merge(mcp)
         .nest("/assets", assets)
         .merge(pages)
         .layer(security_header("x-content-type-options", "nosniff"))

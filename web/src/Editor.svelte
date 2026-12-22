@@ -1,7 +1,8 @@
 <script lang="ts">
   import { SvelteFlowProvider } from '@xyflow/svelte';
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import type { StoredDesign } from './lib/api';
+  import { Assistant } from './lib/assist.svelte';
   import {
     CONTEXT,
     LEVELS,
@@ -24,11 +25,14 @@
     type Element,
   } from './lib/model';
   import { DesignStore, type SaveState } from './lib/store.svelte';
+  import AssistPanel from './AssistPanel.svelte';
   import Canvas from './Canvas.svelte';
   import Detail from './Detail.svelte';
+  import Export from './Export.svelte';
   import Inspector from './Inspector.svelte';
   import KindIcon from './KindIcon.svelte';
   import Login from './Login.svelte';
+  import Plan from './Plan.svelte';
   import RulesDialog from './RulesDialog.svelte';
   import ShareDialog from './ShareDialog.svelte';
 
@@ -40,6 +44,9 @@
     /** Missing for visitors with a public link, who have no list to go back to. */
     onclose?: () => void;
   } = $props();
+
+  const SECTIONS = { DIAGRAM: 'Diagramm', PLAN: 'Plan', EXPORT: 'Export' } as const;
+  type Section = keyof typeof SECTIONS;
 
   const SAVE_TEXTS: Record<SaveState, string> = {
     saved: 'Gespeichert',
@@ -55,6 +62,8 @@
   const store = new DesignStore(stored);
   // svelte-ignore state_referenced_locally
   const mayShare = stored.access === 'owner' || stored.access === 'manager';
+  const assistant = new Assistant(store);
+  let asking = $state(false);
   let sharing = $state(false);
   let showingRules = $state(false);
   let canvas = $state<Canvas>();
@@ -68,6 +77,16 @@
     ? SYSTEM
     : CONTEXT;
   let chosen = $state.raw([start, fromAddress()]);
+  const sectionOf = (address: string): Section =>
+    address === 'PLAN' || address === 'EXPORT' ? address : 'DIAGRAM';
+  let section = $state(sectionOf(fromAddress()));
+  const planParts = $derived([
+    { id: 'requirements', name: 'Anforderungen', count: design.requirements.length },
+    { id: 'decisions', name: 'Entscheidungen', count: design.decisions.length },
+    { id: 'questions', name: 'Fragen', count: design.questions.length },
+    { id: 'tasks', name: 'Aufgaben', count: design.tasks.length },
+    { id: 'commands', name: 'Befehle', count: design.project.commands?.length ?? 0 },
+  ]);
 
   // The chosen place can disappear, for example by deleting it. Then the nearest one around it opens.
   const place = $derived(chosen.findLast((candidate) => placeExists(design, candidate)) ?? CONTEXT);
@@ -110,6 +129,7 @@
 
   function go(id: string) {
     if (!placeExists(design, id)) return;
+    section = 'DIAGRAM';
     chosen = [start, ...pathTo(design, id), id];
     selection = [];
     if (fromAddress() !== id) history.pushState(null, '', `#${store.id}/${id}`);
@@ -117,8 +137,39 @@
 
   function followAddress() {
     const id = fromAddress();
+    section = sectionOf(id);
+    if (section !== 'DIAGRAM') return;
     chosen = [start, ...(placeExists(design, id) ? pathTo(design, id) : []), id];
     selection = [];
+  }
+
+  function openSection(next: Section) {
+    if (next === 'DIAGRAM') return go(place);
+    section = next;
+    if (fromAddress() !== next) history.pushState(null, '', `#${store.id}/${next}`);
+  }
+
+  const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ block: 'start' });
+
+  /** Leads to where something can be changed. */
+  async function reveal(id: string) {
+    const { elements, fields } = indexOf(design);
+    const field = fields.get(id);
+    const relation = design.relations.find((item) => item.id === id);
+    if (/^(REQ|AC|DEC|Q|TASK)-|^tasks$/.test(id)) {
+      openSection('PLAN');
+      await tick();
+      scrollTo(id);
+    } else if (field) go(field.owner.id);
+    else if (elements.has(id)) {
+      const around = pathTo(design, id).at(-2) ?? SYSTEM;
+      const { kind } = elements.get(id)!;
+      go(kind === 'actor' || kind === 'external' ? CONTEXT : around);
+      if (elements.get(id)!.parent || !['entity', 'module'].includes(kind)) selection = [id];
+      else go(id);
+    } else if (relation) go(relation.from === SYSTEM ? CONTEXT : SYSTEM);
+    else if (id === 'project') go(SYSTEM);
+    else go(id);
   }
 
   function nameOf(id: string): string {
@@ -162,7 +213,11 @@
     if (store.saveState !== 'saved') event.preventDefault();
   }
 
+  // Visitors with a public link have no account with which to look for changes.
+  onMount(() => (onclose ? store.watch() : undefined));
+
   onDestroy(() => {
+    assistant.stop();
     void store.flush().finally(() => store.dispose());
   });
 </script>
@@ -170,11 +225,21 @@
 <svelte:window onkeydown={handleKey} onbeforeunload={warnAboutUnsaved} onpopstate={followAddress} />
 <svelte:head><title>{design.project.name || 'Ohne Namen'} | System Designer</title></svelte:head>
 
-<div class="editor">
+<div class={['editor', { plain: section === 'EXPORT', bare: store.readonly && section !== 'DIAGRAM' }]}>
   <header>
     {#if onclose}
       <button class="button quiet" onclick={close}>Alle Entwürfe</button>
     {/if}
+    <nav class="sections" aria-label="Bereiche">
+      {#each Object.entries(SECTIONS) as [id, name] (id)}
+        <button
+          class="view"
+          aria-current={id === section ? 'page' : undefined}
+          onclick={() => openSection(id as Section)}>{name}</button
+        >
+      {/each}
+    </nav>
+    {#if section === 'DIAGRAM'}
     <nav class="path" aria-label="Ebenen">
       <ol>
         {#each path as id (id)}
@@ -198,6 +263,9 @@
         <button class="view" onclick={createView}>Neue Ansicht</button>
       {/if}
     </nav>
+    {:else}
+      <span class="gap"></span>
+    {/if}
     {#if store.readonly}
       <span class="save">Nur lesen</span>
     {:else}
@@ -238,6 +306,11 @@
   {/if}
 
   <aside class="palette">
+    {#if section === 'PLAN'}
+      {#each planParts as part (part.id)}
+        <button class="kind part" onclick={() => scrollTo(part.id)}>{part.name}<span>{part.count}</span></button>
+      {/each}
+    {:else if section === 'DIAGRAM'}
     <div class="level">
       {#if level}
         <strong>{LEVELS[level - 1]!.name}</strong>
@@ -277,10 +350,15 @@
         </button>
       {/each}
     {/if}
+    {/if}
   </aside>
 
   <main>
-    {#if detail}
+    {#if section === 'PLAN'}
+      <Plan {store} />
+    {:else if section === 'EXPORT'}
+      <Export {design} onopen={reveal} />
+    {:else if detail}
       {#key place}<Detail {store} {place} onopen={go} />{/key}
     {:else}
       {#key place}
@@ -302,7 +380,28 @@
   </main>
 
   <aside class="inspector">
-    <Inspector {store} {view} {place} selection={inspected} onopen={go} />
+    {#if !store.readonly}
+      <div class="tabs">
+        {#if section === 'DIAGRAM'}
+          <button class="view" aria-pressed={!asking} onclick={() => (asking = false)}>Eigenschaften</button>
+        {/if}
+        <button class="view" aria-pressed={asking || section !== 'DIAGRAM'} onclick={() => (asking = true)}>
+          KI{assistant.busy ? ' arbeitet' : assistant.open ? ' (Vorschlag)' : ''}
+        </button>
+      </div>
+    {/if}
+    {#if !store.readonly && (asking || section !== 'DIAGRAM')}
+      <div class="assistant">
+        <AssistPanel
+          {assistant}
+          place={section === 'DIAGRAM' ? (selection[0] ?? place) : section}
+          empty={design.elements.length === 0}
+          onaccept={() => canvas?.fit()}
+        />
+      </div>
+    {:else if section === 'DIAGRAM'}
+      <Inspector {store} {view} {place} selection={inspected} onopen={go} />
+    {/if}
   </aside>
 
   {#if showingRules}<RulesDialog {store} onclose={() => (showingRules = false)} />{/if}
@@ -328,6 +427,20 @@
       'palette canvas inspector' minmax(0, 1fr)
       / 12.5rem minmax(0, 1fr) 20rem;
     height: 100dvh;
+  }
+
+  /* The export needs no list on the left, and readers have nothing to ask on the right. */
+  .plain .palette,
+  .bare .inspector {
+    display: none;
+  }
+
+  .plain main {
+    grid-column-start: palette;
+  }
+
+  .bare main {
+    grid-column-end: inspector;
   }
 
   header {
@@ -364,6 +477,15 @@
     content: '›';
   }
 
+  .gap {
+    flex: 1;
+  }
+
+  .path {
+    padding-left: 0.5rem;
+    border-left: 1px solid var(--line);
+  }
+
   .views {
     flex: 1;
     padding-left: 0.75rem;
@@ -381,10 +503,12 @@
   }
 
   .view:hover,
+  .view[aria-pressed='true'],
   .view[aria-current] {
     color: var(--ink);
   }
 
+  .view[aria-pressed='true'],
   .view[aria-current] {
     border-color: var(--mark);
     font-weight: 600;
@@ -475,6 +599,15 @@
     background: var(--paper);
   }
 
+  .part {
+    justify-content: space-between;
+    cursor: pointer;
+  }
+
+  .part span {
+    color: var(--ink-soft);
+  }
+
   main {
     grid-area: canvas;
     position: relative;
@@ -493,7 +626,21 @@
 
   .inspector {
     grid-area: inspector;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
     border-left: 1px solid var(--line);
+  }
+
+  .tabs {
+    display: flex;
+    flex: none;
+    margin: -0.5rem 0 0 -0.6rem;
+  }
+
+  .assistant {
+    flex: 1;
+    min-height: 0;
   }
 
   .overlay {
@@ -551,6 +698,7 @@
       order: 1;
     }
 
+    .path,
     .views {
       padding-left: 0;
       border-left: 0;

@@ -89,6 +89,11 @@
     queueMicrotask(() => select(elementId));
   }
 
+  /** Brings everything into view, once new cards have been measured. */
+  export function fit() {
+    setTimeout(() => void flow.fitView({ maxZoom: 1, padding: '10%', duration: 200 }), 100);
+  }
+
   /** Shows a neighbour that is not connected yet, so that a line can be drawn to it. */
   export function pull(elementId: string) {
     pulled = [...pulled, elementId];

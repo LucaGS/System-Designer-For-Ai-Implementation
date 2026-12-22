@@ -4,13 +4,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && npm run build:engine",
+    "build:engine": "vite build --config vite.engine.config.ts",
     "check": "svelte-check --fail-on-warnings && vitest run",
     "bench": "node bench/large-design.mjs"
   },
   "dependencies": {
     "@fontsource-variable/atkinson-hyperlegible-next": "^5.3.1",
     "@xyflow/svelte": "^2.1.0",
+    "fflate": "^0.8.4",
     "svelte": "^5.63.0"
   },
   "devDependencies": {

@@ -89,13 +89,13 @@ Das Schema prüft nur die Form und lässt leere Texte zu, damit sich ein unferti
 1. Jede ID ist eindeutig, und jeder Verweis zeigt auf etwas Vorhandenes.
 2. Jede Anforderung hat mindestens ein Kriterium.
 3. Jedes Kriterium wird von mindestens einer Aufgabe nachgewiesen.
-4. Jeder Baustein außer `actor` und `external` wird von mindestens einer Aufgabe gebaut. Bausteine mit `origin` gibt es im Code schon, sie brauchen nur bei einer Änderung eine Aufgabe.
+4. Jeder Baustein außer `actor` und `external` wird von mindestens einer Aufgabe gebaut. Bausteine mit `origin` gibt es im Code schon, sie brauchen nur bei einer Änderung eine Aufgabe. Module gelten als gebaut, wenn der Baustein um sie herum gebaut wird.
 5. Die Abhängigkeiten der Aufgaben enthalten keinen Kreis.
 6. Es gibt keine offene Frage mit `blocking: true`.
-7. Namen, Ziele, Begründungen und Kriterien sind ausgefüllt.
+7. Namen, Ziele, Begründungen, Kriterien und Nachweise sind ausgefüllt, und es gibt mindestens eine Aufgabe.
 
 **Warnungen, der Export bleibt möglich:**
 
-- Ein Baustein ohne `origin` erfüllt keine Anforderung.
+- Ein Baustein ohne `origin` erfüllt keine Anforderung, bei einem Modul auch nicht der Baustein, in dem es liegt.
 - Eine Entscheidung nennt keine Alternativen.
 - Eine Frage ist offen, blockiert aber nicht.

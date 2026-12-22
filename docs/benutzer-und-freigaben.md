@@ -28,3 +28,7 @@ Mit dem Link kann jeder den Entwurf ohne Konto lesen. Abgeschaltete Links bleibe
 ## Import mit `GITHUB_TOKEN`
 
 Das Token gehört dem Betreiber der App. Deshalb nutzen es nur Importe von Admins. Alle anderen können öffentliche Repositories importieren.
+
+## KI und Schlüssel
+
+Wer einen Entwurf bearbeiten darf, darf dafür auch die KI im Editor benutzen, begrenzt durch `AI_DAILY_LIMIT` je Konto. Mit einem Schlüssel aus „Mein Konto“ arbeiten Programme mit den Rechten dieses Kontos. Mehr dazu in [KI und MCP](ki-und-mcp.md).

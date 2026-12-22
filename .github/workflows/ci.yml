@@ -19,12 +19,21 @@ jobs:
         ports: ['5432:5432']
         options: --health-cmd pg_isready --health-interval 2s --health-retries 15
     env:
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
       DATABASE_URL: postgres://postgres:postgres@localhost/postgres
     defaults:
       run:
         working-directory: server
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      # The server runs the rules, the export and the tools for AIs from this file.
+      - run: npm ci && npm run build:engine
+        working-directory: web
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
