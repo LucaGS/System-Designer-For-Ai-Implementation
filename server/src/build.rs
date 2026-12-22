@@ -820,7 +820,7 @@ impl ServerHandler for Server {
             tool(
                 "read_file",
                 "Datei zum Entwurf lesen",
-                "Liefert eine Datei, die für alle Aufgaben gilt, zum Beispiel CLAUDE.md oder docs/entwurf.md. Ohne path kommt die Liste der Dateien.",
+                "Liefert eine Datei, die für alle Aufgaben gilt, zum Beispiel docs/entwurf.md. Ohne path kommt die Liste der Dateien.",
                 json!({ "type": "object", "properties": { "path": text("Pfad aus der Liste") } }),
                 true,
             ),

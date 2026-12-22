@@ -417,7 +417,9 @@ export function releaseTasks(design: Design): ReleasedTask[] {
       (element) =>
         !own.has(element) &&
         element.kind !== 'actor' &&
-        ((next.has(element.id) && (element.origin || !later.has(element.id))) || element.fields?.some((field) => fields.has(field.id))),
+        ((next.has(element.id) &&
+          // Data that is there already can be read in the code, new data only here.
+          (element.origin ? element.kind !== 'entity' : !later.has(element.id))) || element.fields?.some((field) => fields.has(field.id))),
     );
     return {
       id,

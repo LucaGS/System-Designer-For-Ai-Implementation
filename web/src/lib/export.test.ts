@@ -127,6 +127,15 @@ test('a task gets what tasks before it built in a neighbour, but not what comes 
   expect(contentOf({ ...design, tasks }, 'prompts/03-weboberflaeche-bauen.md')).toContain(`EL-3, ${id}`);
 });
 
+test('existing data next to a task stays out unless its fields are used', () => {
+  const design = structuredClone(example);
+  expect(releaseTasks(design)[1]!.text).toContain('### EL-5');
+  for (const element of design.elements) if (element.kind === 'entity') element.origin = { files: ['schema.sql'] };
+  const [first] = releaseTasks({ ...design, tasks: [{ ...design.tasks[0]!, builds: ['EL-6'] }] });
+  expect(first!.text).not.toContain('### EL-5');
+  expect(first!.text).toContain('### EL-6');
+});
+
 test('a constraint names the file of the rule it follows from', () => {
   const design = structuredClone(example);
   design.rules = [{ id: 'RULE-1', file: 'stil.md', content: 'Kurz.' }];
