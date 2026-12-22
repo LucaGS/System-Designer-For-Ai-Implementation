@@ -11,6 +11,7 @@ FROM rust:1.97-slim-bookworm AS server
 WORKDIR /app/server
 # Building the dependencies on their own keeps them cached while only our code changes.
 COPY server/Cargo.toml server/Cargo.lock ./
+COPY importer ../importer
 RUN mkdir src && echo 'fn main() {}' > src/main.rs && touch src/lib.rs \
     && cargo build --release --locked && rm -r src
 COPY schema ../schema

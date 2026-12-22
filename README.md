@@ -29,6 +29,7 @@ Die App läuft dann auf http://localhost:8080. Für die Arbeit am Frontend zusä
 | --- | --- |
 | `DATABASE_URL` | Verbindung zu Postgres. Die Tabellen legt der Server beim Start an. |
 | `APP_PASSWORD` | Passwort für die Anmeldung, mindestens 12 Zeichen |
+| `GITHUB_TOKEN` | Optional. Damit lassen sich auch private Repositories importieren. Ein Token mit Lesezugriff auf die gewünschten Repositories genügt. |
 | `PORT` | Port des Servers, ohne Angabe 8080 |
 | `WEB_DIR` | Ordner mit dem gebauten Frontend, ohne Angabe `../web/dist` |
 | `INSECURE_COOKIES` | `1` erlaubt die Anmeldung ohne HTTPS, nur für die lokale Entwicklung |

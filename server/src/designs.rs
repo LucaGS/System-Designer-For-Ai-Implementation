@@ -3,6 +3,10 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
 };
+use importer::{
+    github::{self, RepoRef},
+    source::Limits,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{FromRow, types::Json as Jsonb};
@@ -39,6 +43,18 @@ pub struct Update {
     document: Value,
 }
 
+#[derive(Deserialize)]
+pub struct Import {
+    url: String,
+}
+
+#[derive(Serialize)]
+pub struct Imported {
+    id: Uuid,
+    /// What the import did not understand, for the user to read.
+    warnings: Vec<String>,
+}
+
 #[derive(Serialize)]
 pub struct Saved {
     id: Uuid,
@@ -64,15 +80,48 @@ pub async fn create(
     Extension(UserId(owner)): Extension<UserId>,
     Json(body): Json<Create>,
 ) -> Result<(StatusCode, Json<Saved>), ApiError> {
-    validate(&state, &body.document)?;
+    let saved = insert(&state, owner, body.document).await?;
+    Ok((StatusCode::CREATED, Json(saved)))
+}
+
+/// Creates a design from a GitHub repository.
+pub async fn import(
+    State(state): State<AppState>,
+    Extension(UserId(owner)): Extension<UserId>,
+    Json(body): Json<Import>,
+) -> Result<(StatusCode, Json<Imported>), ApiError> {
+    let reference = RepoRef::parse(&body.url).map_err(ApiError::Import)?;
+    let permit = state.imports.clone().acquire_owned().await;
+    let token = state.github_token.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        // Held by the task itself: it keeps running when the client disconnects.
+        let _permit = permit;
+        let repo = github::fetch(&reference, token.as_deref(), &Limits::default())?;
+        Ok(importer::analyze(&repo))
+    })
+    .await
+    .unwrap_or_else(|error| std::panic::resume_unwind(error.into_panic()))
+    .map_err(ApiError::Import)?;
+
+    let document = serde_json::to_value(result.design).expect("a design is valid JSON");
+    let saved = insert(&state, owner, document).await?;
+    let imported = Imported {
+        id: saved.id,
+        warnings: result.warnings,
+    };
+    Ok((StatusCode::CREATED, Json(imported)))
+}
+
+async fn insert(state: &AppState, owner: Uuid, document: Value) -> Result<Saved, ApiError> {
+    validate(state, &document)?;
     let (id, version) = sqlx::query_as(
         "insert into designs (owner_id, document) values ($1, $2) returning id, version",
     )
     .bind(owner)
-    .bind(Jsonb(body.document))
+    .bind(Jsonb(document))
     .fetch_one(&state.pool)
     .await?;
-    Ok((StatusCode::CREATED, Json(Saved { id, version })))
+    Ok(Saved { id, version })
 }
 
 pub async fn read(

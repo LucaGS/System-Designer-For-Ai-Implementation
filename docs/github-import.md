@@ -56,7 +56,11 @@ Jeder importierte Baustein trägt in `origin.files` die Dateien, aus denen er st
 - Fremde Systeme, die nur über ihre Adresse angesprochen werden, fehlen.
 - Bei Axum fehlen Präfixe aus `nest`, wenn der eingebundene Router in einer anderen Funktion oder Datei steht.
 
-## Ausprobieren
+## Benutzen
+
+In der Entwurfsliste die Adresse des Repositories einfügen. Eine Adresse mit `/tree/<branch>` importiert diesen Branch. Hinweise zu nicht Erkanntem erscheinen vor dem Öffnen.
+
+Ohne App geht es auf der Kommandozeile:
 
 ```sh
 cd importer
@@ -67,7 +71,6 @@ Statt der Adresse geht auch ein lokaler Ordner. Für private Repositories die Um
 
 ## Nächste Schritte
 
-1. Server-Endpunkt und Eingabefeld in der Entwurfsliste
-2. Verbindung zu GitHub für private Repositories
-3. Ergänzung durch Claude, zusammen mit Schritt 3 des [Plans](plan.md)
-4. Erneuter Import mit Abgleich
+1. Verbindung zu GitHub in der App, damit private Repositories ohne `GITHUB_TOKEN` am Server gehen
+2. Ergänzung durch Claude, zusammen mit Schritt 3 des [Plans](plan.md)
+3. Erneuter Import mit Abgleich

@@ -38,11 +38,11 @@ impl fmt::Display for Error {
                 "Das ist keine GitHub-Adresse. Erwartet wird https://github.com/<besitzer>/<name>.",
             ),
             Self::NotFound => f.write_str(
-                "Repository oder Branch nicht gefunden. Ein privates Repository braucht ein Token mit Lesezugriff.",
+                "Repository oder Branch nicht gefunden. Für ein privates Repository muss GITHUB_TOKEN ein Token mit Lesezugriff enthalten.",
             ),
             Self::Unauthorized => f.write_str("GitHub lehnt das Token ab."),
             Self::RateLimited => {
-                f.write_str("Das Anfragelimit von GitHub ist erreicht oder der Zugriff ist gesperrt.")
+                f.write_str("Das Anfragelimit von GitHub ist erreicht oder der Zugriff ist gesperrt. Mit GITHUB_TOKEN ist das Limit höher.")
             }
             Self::Http(status) => write!(f, "GitHub antwortet mit Status {status}."),
             Self::Network(error) => write!(f, "GitHub ist nicht erreichbar: {error}"),

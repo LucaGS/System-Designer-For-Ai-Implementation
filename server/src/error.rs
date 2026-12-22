@@ -12,6 +12,7 @@ pub enum ApiError {
     NotFound,
     Conflict,
     InvalidDocument(String),
+    Import(importer::github::Error),
     Internal(sqlx::Error),
 }
 
@@ -54,6 +55,16 @@ impl IntoResponse for ApiError {
                 "invalid_document",
                 format!("Der Entwurf hat nicht die erwartete Form: {detail}"),
             ),
+            Self::Import(error) => {
+                use importer::github::Error;
+                let status = match error {
+                    Error::InvalidUrl | Error::NotFound | Error::Archive(_) => {
+                        StatusCode::UNPROCESSABLE_ENTITY
+                    }
+                    _ => StatusCode::BAD_GATEWAY,
+                };
+                (status, "import_failed", error.to_string())
+            }
             Self::Internal(error) => {
                 tracing::error!(%error, "database error");
                 (

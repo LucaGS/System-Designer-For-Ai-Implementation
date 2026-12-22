@@ -8,6 +8,9 @@
   let designs = $state.raw<Summary[]>();
   let name = $state('');
   let error = $state('');
+  let url = $state('');
+  let importing = $state(false);
+  let imported = $state.raw<{ id: string; warnings: string[] }>();
 
   const dateFormat = new Intl.DateTimeFormat('de', { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -30,6 +33,23 @@
   function submit(event: SubmitEvent) {
     event.preventDefault();
     void create(emptyDesign(name.trim()));
+  }
+
+  async function importRepository(event: SubmitEvent) {
+    event.preventDefault();
+    imported = undefined;
+    importing = true;
+    await attempt(async () => {
+      const result = await api.importFrom(url);
+      if (result.warnings.length === 0) {
+        location.hash = result.id;
+        return;
+      }
+      imported = result;
+      url = '';
+      await load();
+    });
+    importing = false;
   }
 
   async function createExample() {
@@ -68,6 +88,33 @@
     </label>
     <button class="button primary">Entwurf anlegen</button>
   </form>
+
+  <form onsubmit={importRepository}>
+    <label class="field">
+      Aus GitHub-Repository
+      <input
+        bind:value={url}
+        required
+        maxlength="300"
+        placeholder="https://github.com/besitzer/name"
+        autocapitalize="off"
+        spellcheck="false"
+      />
+    </label>
+    <button class="button" disabled={importing}>
+      {importing ? 'Importiert …' : 'Importieren'}
+    </button>
+  </form>
+
+  {#if imported}
+    <section role="status">
+      <p>Der Import ist fertig. Nicht alles wurde erkannt:</p>
+      <ul class="warnings">
+        {#each imported.warnings as warning, index (index)}<li>{warning}</li>{/each}
+      </ul>
+      <a href="#{imported.id}">Entwurf öffnen</a>
+    </section>
+  {/if}
 
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
@@ -145,6 +192,29 @@
     overflow-wrap: anywhere;
     color: inherit;
     font-weight: 600;
+  }
+
+  section {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  section a {
+    justify-self: start;
+    color: inherit;
+    font-weight: 600;
+  }
+
+  .warnings {
+    padding-left: 1.25rem;
+    list-style: disc;
+  }
+
+  .warnings li {
+    display: list-item;
+    padding: 0.125rem 0;
+    border: 0;
+    overflow-wrap: anywhere;
   }
 
   time {

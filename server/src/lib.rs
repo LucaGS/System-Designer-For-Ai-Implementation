@@ -13,6 +13,7 @@ use axum::{
 };
 use jsonschema::Validator;
 use sqlx::PgPool;
+use tokio::sync::Semaphore;
 use tower_http::{
     compression::CompressionLayer,
     services::{ServeDir, ServeFile},
@@ -23,6 +24,8 @@ use tower_http::{
 use auth::PasswordCheck;
 use error::ApiError;
 
+/// An import can hold up to about 100 MB in memory, so only a few run at once.
+const MAX_IMPORTS: usize = 2;
 const MAX_DOCUMENT_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Clone)]
@@ -31,6 +34,9 @@ pub struct AppState {
     password: Arc<PasswordCheck>,
     schema: Arc<Validator>,
     secure_cookies: bool,
+    /// Lets imports read private repositories and raises the rate limit of GitHub.
+    github_token: Option<Arc<str>>,
+    imports: Arc<Semaphore>,
 }
 
 impl AppState {
@@ -44,7 +50,14 @@ impl AppState {
                 jsonschema::validator_for(&schema).expect("design schema is a valid JSON Schema"),
             ),
             secure_cookies,
+            github_token: None,
+            imports: Arc::new(Semaphore::new(MAX_IMPORTS)),
         }
+    }
+
+    pub fn with_github_token(mut self, token: Option<String>) -> Self {
+        self.github_token = token.filter(|token| !token.is_empty()).map(Into::into);
+        self
     }
 }
 
@@ -52,6 +65,7 @@ pub fn router(state: AppState, web_dir: &Path) -> Router {
     let protected = Router::new()
         .route("/session", get(|| async { StatusCode::NO_CONTENT }))
         .route("/designs", get(designs::list).post(designs::create))
+        .route("/designs/import", post(designs::import))
         .route(
             "/designs/{id}",
             get(designs::read)

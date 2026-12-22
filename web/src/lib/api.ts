@@ -50,6 +50,8 @@ export const api = {
   logout: () => send<void>('POST', '/logout'),
   list: () => send<Summary[]>('GET', '/designs'),
   create: (document: Design) => send<{ id: string; version: number }>('POST', '/designs', { document }),
+  importFrom: (url: string) =>
+    send<{ id: string; warnings: string[] }>('POST', '/designs/import', { url }),
   read: (id: string) => send<StoredDesign>('GET', `/designs/${id}`),
   update: (id: string, version: number, document: Design) =>
     send<{ version: number }>('PUT', `/designs/${id}`, { version, document }),
