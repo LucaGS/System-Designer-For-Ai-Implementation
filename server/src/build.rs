@@ -388,12 +388,14 @@ fn status_of(id: &str, progress: &HashMap<String, Progress>) -> Status {
     progress.get(id).map_or(Status::Open, |row| row.status)
 }
 
+fn is_done(id: &str, progress: &HashMap<String, Progress>) -> bool {
+    matches!(status_of(id, progress), Status::Reported | Status::Accepted)
+}
+
 /// The tasks that still have to be done before this one.
 fn missing(task: &Task, progress: &HashMap<String, Progress>) -> Vec<String> {
-    let done =
-        |id: &&String| matches!(status_of(id, progress), Status::Reported | Status::Accepted);
     (task.depends_on.iter())
-        .filter(|id| !done(id))
+        .filter(|id| !is_done(id, progress))
         .cloned()
         .collect()
 }
@@ -579,7 +581,7 @@ async fn next_task(
     .execute(db)
     .await?;
 
-    let mut parts = Vec::new();
+    let mut parts = vec![overview(release, &progress, task)];
     match before {
         Some(row) if row.summary.is_some() => parts.push(format!(
             "{} wurde schon einmal umgesetzt{} und soll überarbeitet werden. Vergleiche den vorhandenen Code mit den Vorgaben und ändere nur, was abweicht.",
@@ -587,17 +589,10 @@ async fn next_task(
             row.commit_hash.as_ref().map(|hash| format!(" (Commit {hash})")).unwrap_or_default(),
         )),
         Some(row) if row.status == Status::Working => parts.push(format!(
-            "{} wurde schon begonnen. Prüfe zuerst, was davon im Repository vorhanden ist.",
+            "{} wurde schon begonnen. Prüfe zuerst, was davon im Repository vorhanden ist, auch nicht committete Änderungen.",
             task.id
         )),
         _ => {}
-    }
-    parts.push(task.text.trim().to_owned());
-    if !failed.is_empty() {
-        parts.push(format!(
-            "# Fehlgeschlagen im letzten Testlauf\n\n{}",
-            failed.join("\n")
-        ));
     }
     let answers: Vec<String> = questions
         .iter()
@@ -609,11 +604,33 @@ async fn next_task(
         .collect();
     if !answers.is_empty() {
         parts.push(format!(
-            "# Antworten des Nutzers\n\nSie gehen den Vorgaben oben vor.\n\n{}",
+            "# Antworten des Nutzers\n\nSie gehen den Vorgaben unten vor.\n\n{}",
             answers.join("\n")
         ));
     }
+    parts.push(task.text.trim().to_owned());
+    if !failed.is_empty() {
+        parts.push(format!(
+            "# Fehlgeschlagen im letzten Testlauf\n\n{}",
+            failed.join("\n")
+        ));
+    }
     Ok(parts.join("\n\n"))
+}
+
+/// All tasks with their status, so that Claude Code knows what is done and what comes later.
+fn overview(release: &Release, progress: &HashMap<String, Progress>, current: &Task) -> String {
+    let lines = release.tasks.iter().map(|task| {
+        let state = if task.id == current.id {
+            "diese Aufgabe"
+        } else if is_done(&task.id, progress) {
+            "umgesetzt"
+        } else {
+            "kommt noch"
+        };
+        format!("- {} {}: {state}", task.id, task.title)
+    });
+    format!("# Stand\n\n{}", lines.collect::<Vec<_>>().join("\n"))
 }
 
 async fn failed_tests(
@@ -689,11 +706,19 @@ async fn report_task(
     .bind(filled("summary", &args.summary)?)
     .bind((!commit.is_empty()).then_some(commit))
     .bind(Jsonb(evidence))
-    .execute(db)
+    .execute(&mut *db)
     .await?;
+    let progress = progress(db, id).await?;
+    let open = |other: &&Task| !is_done(&other.id, &progress);
+    let left = release.tasks.iter().filter(open).count();
     Ok(format!(
-        "{} ist gemeldet. Der Nutzer kann sie jetzt in der App prüfen und abnehmen.",
-        task.id
+        "{} ist gemeldet. Der Nutzer kann sie jetzt in der App prüfen und abnehmen. {}",
+        task.id,
+        match left {
+            0 => "Das war die letzte Aufgabe.".into(),
+            1 => "Eine Aufgabe ist noch offen.".into(),
+            _ => format!("{left} Aufgaben sind noch offen."),
+        }
     ))
 }
 
