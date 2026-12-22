@@ -9,6 +9,7 @@ Web-App, mit der man Software als Diagramm entwirft und den Entwurf als `.md`-Da
 | [docs/plan.md](docs/plan.md) | Ziel, Schritte und Tech-Stack |
 | [docs/entwurfsmodell.md](docs/entwurfsmodell.md) | Woraus ein Entwurf besteht |
 | [schema/design.schema.json](schema/design.schema.json) | Dasselbe als JSON Schema |
+| [docs/github-import.md](docs/github-import.md) | Wie aus einem bestehenden Repository ein Entwurf wird |
 | [docs/ausgabeformat.md](docs/ausgabeformat.md) | Welche `.md`-Dateien entstehen und wie sie aufgebaut sind |
 | [docs/beispiel-link-sammlung](docs/beispiel-link-sammlung) | Ein Entwurf und sein von Hand geschriebener Export |
 
@@ -36,6 +37,7 @@ Die App läuft dann auf http://localhost:8080. Für die Arbeit am Frontend zusä
 
 ```sh
 cd web && npm run check      # Typen und Tests des Frontends
+cd importer && cargo test    # Import aus Repositories
 cd server && cargo test      # braucht DATABASE_URL und legt eigene Test-Datenbanken an
 cd web && APP_PASSWORD=… npm run bench   # misst einen Entwurf mit 1.000 Elementen, die App muss laufen
 ```

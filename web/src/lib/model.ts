@@ -31,6 +31,8 @@ export interface Element {
   satisfies: string[];
   operations?: Operation[];
   fields?: Field[];
+  /** Set when the element already exists in the code: the files it was imported from. */
+  origin?: { files: string[] };
 }
 
 export interface Relation {
@@ -49,6 +51,8 @@ export interface Project {
   nonGoals: string[];
   stack: string[];
   language: string;
+  /** The repository and state the design was imported from. */
+  repository?: { url: string; commit: string };
 }
 
 export interface Requirement {

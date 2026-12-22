@@ -8,6 +8,8 @@
 2. **Diagramm-Editor bauen.** Elemente anlegen, verbinden, beschreiben und speichern, noch ohne KI. Dazu ein einfacher Passwortschutz und ein Test mit 1.000 Elementen, der zeigt, ob der Editor flüssig läuft.
 3. **KI und Export ergänzen.** Claude findet Lücken, stellt Rückfragen und schlägt Änderungen vor, die der Nutzer annimmt oder ablehnt. Danach erzeugt die App die `.md`-Dateien.
 
+Dazu kommt der [Import aus einem GitHub-Repository](github-import.md), damit man auch bestehende Software weiter planen kann.
+
 ## Tech-Stack
 
 | Teil | Wahl | Grund |
@@ -23,4 +25,4 @@ Svelte Flow reicht für große Entwürfe aus. In einem Test mit 1.000 Elementen 
 
 ## Nicht in der ersten Version
 
-Benutzerkonten, gemeinsames Bearbeiten, Import aus bestehendem Code und das direkte Starten von Claude Code aus der App.
+Benutzerkonten, gemeinsames Bearbeiten und das direkte Starten von Claude Code aus der App.

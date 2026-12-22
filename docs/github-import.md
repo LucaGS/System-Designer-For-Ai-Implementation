@@ -1,0 +1,73 @@
+# Import aus einem GitHub-Repository
+
+Aus einem bestehenden Repository entsteht ein Entwurf, den man im Editor weiterbearbeitet. Der Import zeigt, was es schon gibt. Was sich ändern soll, plant man danach.
+
+## Ablauf
+
+```mermaid
+flowchart LR
+  A[GitHub-Adresse] --> B[Commit bestimmen und Archiv laden]
+  B --> C[Code auswerten]
+  C --> D[Entwurf und Hinweise]
+  D --> E[Im Editor bearbeiten]
+  D -.->|später| F[KI ergänzt Zweck und Anforderungen]
+  F -.-> E
+```
+
+1. **Laden.** Der Server holt das Archiv über die GitHub-API. Ein privates Repository braucht ein Token mit Lesezugriff.
+2. **Auswerten.** Feste Regeln lesen Projektdateien und Quellcode. Dieselbe Version ergibt immer denselben Entwurf, ohne KI und ohne API-Kosten.
+3. **Ergänzen, noch nicht gebaut.** Claude bekommt den fertigen Entwurf und ausgewählte Dateien statt des ganzen Repositories. Es schlägt Beschreibungen, Anforderungen und Entscheidungen vor, die man annimmt oder ablehnt.
+
+## Was woher kommt
+
+| Teil des Entwurfs | Quelle |
+| --- | --- |
+| Name und Ziel | Name des Repositories, erster Absatz der README |
+| Oberflächen und Dienste | `package.json`, `*.csproj`, `pom.xml`, `build.gradle`, `pyproject.toml`, `requirements.txt`, `composer.json`, `Cargo.toml`, `go.mod` |
+| Datenbanken und fremde Systeme | Bekannte Pakete, dazu Images aus Compose-Dateien |
+| Schnittstellen | Routen in ASP.NET Core, Spring, FastAPI, Flask, Symfony, Express, Fastify, Hono, Koa, NestJS und Axum |
+| Fachliche Objekte | EF Core, JPA, Doctrine, Prisma, sonst `CREATE TABLE` in SQL-Dateien |
+| Aufrufe zwischen Bausteinen | Pfade im Code des einen, die zu Schnittstellen des anderen passen |
+| Offene Fragen | Alles, was der Code nicht beantwortet, zum Beispiel was als Nächstes gebaut werden soll |
+
+Anforderungen, Entscheidungen und Aufgaben bleiben leer. Sie stehen nicht im Code, und erfundene Angaben würden später als Vorgabe in den Prompts landen.
+
+## Bestehendes und Neues unterscheiden
+
+Jeder importierte Baustein trägt in `origin.files` die Dateien, aus denen er stammt. Daraus folgt für den Export:
+
+- Ein Baustein mit `origin` braucht nur dann eine Aufgabe, wenn er sich ändert.
+- Prompts können unter „Vorher lesen“ die echten Dateien nennen.
+- Der Export muss eine vorhandene `CLAUDE.md` erhalten und ergänzen, statt sie zu ersetzen.
+
+`project.repository` hält den Commit fest. So lässt sich später ein erneuter Import mit dem Entwurf abgleichen, ohne eigene Änderungen zu überschreiben.
+
+## Sicherheit
+
+- Der Code wird nur gelesen, nie ausgeführt und nie auf die Platte geschrieben.
+- Geladen wird nur von GitHub. Besitzer, Name und Branch werden geprüft, bevor sie in eine Adresse gelangen.
+- Es gelten Obergrenzen für Archivgröße, entpackte Größe, Anzahl und Größe der Dateien.
+- `.env`-Dateien werden nicht gelesen. Standardwerte aus dem Code übernimmt der Import nicht, weil sie Zugangsdaten enthalten können.
+
+## Grenzen
+
+- Die Erkennung nutzt Muster statt vollständiger Parser. Ungewöhnlich geschriebener Code kann durchrutschen. Findet der Import bei einem Dienst gar keine Schnittstellen oder kein Datenmodell, steht das in den Hinweisen.
+- Noch nicht erkannt werden Routen in Django, Laravel, Next.js, SvelteKit und Go sowie Datenmodelle in SQLAlchemy, Django, TypeORM und Drizzle.
+- Fremde Systeme, die nur über ihre Adresse angesprochen werden, fehlen.
+- Bei Axum fehlen Präfixe aus `nest`, wenn der eingebundene Router in einer anderen Funktion oder Datei steht.
+
+## Ausprobieren
+
+```sh
+cd importer
+cargo run -- https://github.com/<besitzer>/<name> > entwurf.json
+```
+
+Statt der Adresse geht auch ein lokaler Ordner. Für private Repositories die Umgebungsvariable `GITHUB_TOKEN` setzen.
+
+## Nächste Schritte
+
+1. Server-Endpunkt und Eingabefeld in der Entwurfsliste
+2. Verbindung zu GitHub für private Repositories
+3. Ergänzung durch Claude, zusammen mit Schritt 3 des [Plans](plan.md)
+4. Erneuter Import mit Abgleich
