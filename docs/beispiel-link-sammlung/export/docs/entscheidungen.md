@@ -1,0 +1,26 @@
+# Entscheidungen
+
+## DEC-1 SQLite als Datenbank
+
+**Betrifft:** EL-4
+**Grund:** Es gibt nur eine Person und einen Prozess. Eine Datei lässt sich ohne weiteren Dienst betreiben und sichern.
+**Verworfen:** Postgres, weil es einen zweiten Dienst ohne Nutzen für diesen Fall bedeutet.
+
+## DEC-2 Frontend ohne Framework und Build-Schritt
+
+**Betrifft:** EL-2
+**Grund:** Die Oberfläche besteht aus einer Seite. HTML, CSS und ein JavaScript-Modul reichen dafür aus.
+**Verworfen:** Svelte und React, weil Werkzeuge und Abhängigkeiten den Umfang der Seite übersteigen.
+
+## DEC-3 Eigene Suchspalte statt `LIKE` auf dem Titel
+
+**Betrifft:** EL-3, EL-4
+**Entstanden aus:** Q-1
+**Grund:** `LIKE` ignoriert in SQLite die Groß- und Kleinschreibung nur bei ASCII-Zeichen und findet `Übung` deshalb nicht mit `übung`. Der Server speichert Titel und URL zusätzlich mit `toLowerCase()` in einer Spalte `search_text` und sucht darin.
+**Verworfen:** Volltextsuche mit FTS5, weil die übliche Zerlegung in Wörter keine beliebigen Teilwörter findet.
+
+## DEC-4 Einheitliches Fehlerformat
+
+**Betrifft:** EL-2, EL-3
+**Grund:** Die Oberfläche zeigt jeden Fehler auf dieselbe Weise an. Die Form ist `{ "error": { "code": string, "message": string } }`, `message` ist Deutsch und für Nutzer lesbar.
+**Verworfen:** Nur Statuscodes, weil die Oberfläche dann eigene Texte pflegen müsste.
