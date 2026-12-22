@@ -102,6 +102,7 @@ pub fn router(state: AppState, web_dir: &Path) -> Router {
         .route("/account/password", put(auth::change_password))
         .route("/designs", get(designs::list).post(designs::create))
         .route("/designs/import", post(designs::import))
+        .route("/designs/scan", post(designs::scan))
         .route(
             "/designs/{id}",
             get(designs::read)

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api, type BuildTask, type Criterion } from './lib/api';
+  import Compare from './Compare.svelte';
   import type { BuildStore } from './lib/build.svelte';
   import { checkDesign } from './lib/check';
   import { releaseTasks } from './lib/export';
@@ -15,6 +16,8 @@
   let command = $state('');
   let secret = $state('');
   let copied = $state('');
+  /** What the user opened or closed, which an update must not change. */
+  let opened = $state<Record<string, boolean>>({});
   let answers = $state<Record<string, string>>({});
 
   const build = $derived(progress.state);
@@ -194,7 +197,7 @@
   </section>
 
   {#if released && !store.readonly}
-    <details open={done === 0 && tasks.every(({ status }) => status === 'open')}>
+    <details bind:open={() => opened.connect ?? tasks.every(({ status }) => status === 'open'), (open) => (opened.connect = open)}>
       <summary>Claude Code verbinden</summary>
       <ol>
         <li>
@@ -243,6 +246,10 @@
     </details>
   {/if}
 
+  {#if build && !store.readonly}
+    <Compare {store} {tasks} {onopen} suggested={build.tests?.url?.split('/actions/')[0]} />
+  {/if}
+
   {#if tasks.length > 0}
     <ol class="tasks">
       {#each tasks as task (task.id)}
@@ -272,7 +279,10 @@
             <p class="text">{task.summary}</p>
           {/if}
           {#if build?.tests || (task.summary && task.status !== 'working')}
-            <details open={task.criteria.some((criterion) => proofOf(criterion) === 'failed')}>
+            <details
+              bind:open={() => opened[task.id] ?? task.criteria.some((criterion) => proofOf(criterion) === 'failed'),
+              (open) => (opened[task.id] = open)}
+            >
               <summary>Nachweise{task.commit ? ` zu Commit ${task.commit.slice(0, 7)}` : ''}</summary>
               {#if !build?.tests}
                 <p class="note">So hat Claude Code sie gemeldet. Unabhängig geprüft sind sie nicht.</p>
