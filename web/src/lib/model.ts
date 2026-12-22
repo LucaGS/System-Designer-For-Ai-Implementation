@@ -123,6 +123,14 @@ export interface View {
   nodes: (Position & { element: string })[];
 }
 
+/** A Markdown file with the user's own rules, for example for the visual design or the code style. */
+export interface Rule {
+  id: string;
+  /** Unique within the design, ignoring case. See lib/rules.ts. */
+  file: string;
+  content: string;
+}
+
 export interface Design {
   schemaVersion: 2;
   counters: Record<string, number>;
@@ -134,6 +142,7 @@ export interface Design {
   questions: Question[];
   tasks: Task[];
   views: View[];
+  rules?: Rule[];
 }
 
 export const KIND_NAMES: Record<ElementKind, string> = {
@@ -170,7 +179,7 @@ export function emptyDesign(name: string): Design {
 }
 
 /** Hands out the next ID. Counting instead of searching keeps deleted IDs from coming back. */
-function nextId(design: Design, prefix: string): [string, Record<string, number>] {
+export function nextId(design: Design, prefix: string): [string, Record<string, number>] {
   const number = (design.counters[prefix] ?? 0) + 1;
   const separator = prefix.includes('-') ? '.' : '-';
   return [`${prefix}${separator}${number}`, { ...design.counters, [prefix]: number }];

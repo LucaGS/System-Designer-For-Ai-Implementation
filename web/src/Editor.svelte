@@ -29,6 +29,7 @@
   import Inspector from './Inspector.svelte';
   import KindIcon from './KindIcon.svelte';
   import Login from './Login.svelte';
+  import RulesDialog from './RulesDialog.svelte';
   import ShareDialog from './ShareDialog.svelte';
 
   let {
@@ -55,6 +56,7 @@
   // svelte-ignore state_referenced_locally
   const mayShare = stored.access === 'owner' || stored.access === 'manager';
   let sharing = $state(false);
+  let showingRules = $state(false);
   let canvas = $state<Canvas>();
   let selection = $state.raw<string[]>([]);
 
@@ -208,6 +210,11 @@
       <button class="button" onclick={() => store.undo()} disabled={!store.canUndo}>Rückgängig</button>
       <button class="button" onclick={() => store.redo()} disabled={!store.canRedo}>Wiederholen</button>
     {/if}
+    {#if !store.readonly || design.rules?.length}
+      <button class="button" onclick={() => (showingRules = true)}>
+        Regeln{design.rules?.length ? ` (${design.rules.length})` : ''}
+      </button>
+    {/if}
     {#if mayShare}
       <button class="button" onclick={() => (sharing = true)}>Teilen</button>
     {/if}
@@ -297,6 +304,8 @@
   <aside class="inspector">
     <Inspector {store} {view} {place} selection={inspected} onopen={go} />
   </aside>
+
+  {#if showingRules}<RulesDialog {store} onclose={() => (showingRules = false)} />{/if}
 
   {#if sharing}<ShareDialog id={store.id} onclose={() => (sharing = false)} />{/if}
 

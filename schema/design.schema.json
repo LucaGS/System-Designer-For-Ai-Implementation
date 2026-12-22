@@ -25,7 +25,7 @@
       "description": "Zuletzt vergebene Nummer je ID-Präfix, damit gelöschte IDs nicht erneut vergeben werden",
       "additionalProperties": false,
       "patternProperties": {
-        "^(REQ|EL|REL|DEC|Q|TASK|VIEW|(AC|OP|F)-[1-9][0-9]*)$": {
+        "^(REQ|EL|REL|DEC|Q|TASK|VIEW|RULE|(AC|OP|F)-[1-9][0-9]*)$": {
           "type": "integer",
           "minimum": 0
         }
@@ -602,6 +602,37 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "rules": {
+      "type": "array",
+      "description": "Eigene Vorgaben als Markdown-Dateien, zum Beispiel für Design oder Code-Stil",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "file",
+          "content"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^RULE-[1-9][0-9]*$"
+          },
+          "file": {
+            "type": "string",
+            "maxLength": 100,
+            "pattern": "^[\\p{L}\\p{N}_][\\p{L}\\p{N}_.-]*\\.md$",
+            "description": "Dateiname ohne Ordner, ohne Beachtung der Groß- und Kleinschreibung eindeutig"
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 60000,
+            "description": "Inhalt der Datei, so wie er importiert wurde"
           }
         }
       }
