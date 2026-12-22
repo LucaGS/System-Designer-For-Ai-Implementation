@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'nod
 import { dirname } from 'node:path';
 import { expect, test } from 'vitest';
 import { checkDesign, inOrder } from './check';
-import { exportFiles, slug } from './export';
+import { exportFiles, releaseTasks, slug } from './export';
 import * as model from './model';
 import type { Design } from './model';
 
@@ -107,4 +107,28 @@ test('own rules go out unchanged and cannot leave their folder', () => {
     '.claude/rules/entwurf-regeln.md',
   ]);
   expect(files[1]!.content).toBe(rules[1]!.content);
+});
+
+test('a released task holds everything it refers to', () => {
+  const [first] = releaseTasks(example);
+  expect(first!.id).toBe('TASK-1');
+  expect(first!.criteria.map(({ id }) => id)).toEqual(['AC-1.1', 'AC-1.2', 'AC-1.3']);
+  for (const part of ['# Links speichern', '### EL-3 API-Server', '### EL-5 Link', '## DEC-1']) expect(first!.text).toContain(part);
+});
+
+test('the fingerprint of a task changes only with what concerns it', () => {
+  const prints = (design: Design) => releaseTasks(design).map((task) => task.fingerprint);
+  const before = prints(example);
+  expect(new Set(before).size).toBe(before.length);
+  // The database returns the keys of objects in another order.
+  const reordered = JSON.parse(JSON.stringify(example), (_, value) =>
+    value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).reverse()) : value,
+  );
+  expect(prints(reordered)).toEqual(before);
+  expect(prints(model.updateProject(example, { audience: 'Andere' }))).toEqual(before);
+  // Only the web page belongs to the last task alone.
+  const page = prints(model.updateElement(example, 'EL-2', { description: 'Zwei Seiten' }));
+  expect(page.map((print, index) => print !== before[index])).toEqual([false, false, true]);
+  // The rule of a field also concerns tasks whose operations take it.
+  expect(prints(model.updateField(example, 'F-6.1', { rule: 'frei' }))[1]).not.toBe(before[1]);
 });

@@ -78,8 +78,18 @@ impl Client {
 
     /// Sends a request to the MCP server the way a client without a session does.
     async fn mcp(&self, token: &str, method: &str, params: Value) -> (StatusCode, Value) {
+        self.mcp_at("/mcp", token, method, params).await
+    }
+
+    async fn mcp_at(
+        &self,
+        path: &str,
+        token: &str,
+        method: &str,
+        params: Value,
+    ) -> (StatusCode, Value) {
         let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
-        let request = Request::post("/mcp")
+        let request = Request::post(path)
             .header(header::HOST, "designer.example")
             .header(header::COOKIE, &self.cookie)
             .header(header::AUTHORIZATION, format!("Bearer {token}"))
@@ -99,8 +109,23 @@ impl Client {
 
     /// Calls a tool and returns its text and whether it failed.
     async fn call_tool(&self, token: &str, name: &str, args: Value) -> (String, bool) {
+        self.call_tool_at("/mcp", token, name, args).await
+    }
+
+    /// The same for the server that hands out tasks.
+    async fn build(&self, token: &str, name: &str, args: Value) -> (String, bool) {
+        self.call_tool_at("/mcp/build", token, name, args).await
+    }
+
+    async fn call_tool_at(
+        &self,
+        path: &str,
+        token: &str,
+        name: &str,
+        args: Value,
+    ) -> (String, bool) {
         let params = json!({ "name": name, "arguments": args });
-        let (status, answer) = self.mcp(token, "tools/call", params).await;
+        let (status, answer) = self.mcp_at(path, token, "tools/call", params).await;
         assert_eq!(status, StatusCode::OK, "{answer}");
         let result = &answer["result"];
         (
@@ -926,4 +951,176 @@ async fn a_key_reaches_only_what_it_is_for(pool: PgPool) {
         .await
         .unwrap();
     assert!(stored.iter().all(|hash| hash.len() == 32));
+}
+
+/// Releases the design as it is stored.
+async fn release(client: &Client, design: &str) -> StatusCode {
+    let (_, version) = client.send("GET", &format!("{design}/version"), None).await;
+    client
+        .status("PUT", &format!("{design}/build"), Some(version))
+        .await
+}
+
+fn report(task: &str, criteria: &[&str]) -> Value {
+    let criteria: Vec<Value> = (criteria.iter())
+        .map(|id| json!({ "id": id, "evidence": "Test grün" }))
+        .collect();
+    json!({ "task": task, "summary": "Fertig", "commit": "0123abc", "criteria": criteria })
+}
+
+const FIRST: &[&str] = &["AC-1.1", "AC-1.2", "AC-1.3"];
+
+#[sqlx::test]
+async fn tasks_are_fetched_asked_about_reported_and_accepted(pool: PgPool) {
+    let client = Client::signed_in(pool).await;
+    let design = client.create_design().await;
+    let id = design.rsplit('/').next().unwrap();
+    let key = json!({ "name": "Bauen", "designId": id, "purpose": "build" });
+    let key = client.create_token(key).await;
+
+    let (text, failed) = client.build(&key, "next_task", json!({})).await;
+    assert!(failed && text.contains("freigegeben"), "{text}");
+    assert_eq!(release(&client, &design).await, StatusCode::NO_CONTENT);
+
+    let (text, failed) = client
+        .build(&key, "report_task", report("TASK-1", FIRST))
+        .await;
+    assert!(failed && text.contains("nicht in Arbeit"), "{text}");
+    let (text, failed) = client
+        .build(&key, "next_task", json!({ "task": "TASK-2" }))
+        .await;
+    assert!(failed && text.contains("TASK-1"), "{text}");
+    let (text, failed) = client.build(&key, "next_task", json!({})).await;
+    assert!(!failed && text.contains("task: TASK-1") && text.contains("### EL-5 Link"));
+    let (text, _) = client
+        .build(&key, "read_file", json!({ "path": "CLAUDE.md" }))
+        .await;
+    assert!(text.starts_with("# Link-Sammlung"));
+
+    // While a question is open, there is nothing to do, because the other tasks need this one.
+    let ask = json!({ "task": "TASK-1", "question": "Mit Port 3000?" });
+    assert!(!client.build(&key, "ask_question", ask).await.1);
+    let (text, failed) = client.build(&key, "next_task", json!({})).await;
+    assert!(!failed && text.contains("Offene Fragen"), "{text}");
+    let build = format!("{design}/build");
+    let (_, state) = client.send("GET", &build, None).await;
+    let question = state["tasks"][0]["questions"][0]["id"].as_str().unwrap();
+    let answer = json!({ "answer": "Ja, 3000" });
+    let path = format!("{build}/questions/{question}");
+    assert_eq!(
+        client.status("PUT", &path, Some(answer)).await,
+        StatusCode::NO_CONTENT
+    );
+    let (text, _) = client.build(&key, "next_task", json!({})).await;
+    assert!(text.contains("Mit Port 3000? **Ja, 3000**"), "{text}");
+
+    let accept = Some(json!({ "status": "accepted" }));
+    let first = format!("{build}/tasks/TASK-1");
+    assert_eq!(
+        client.status("PATCH", &first, accept.clone()).await,
+        StatusCode::NOT_FOUND
+    );
+    let (text, failed) = client
+        .build(&key, "report_task", report("TASK-1", &FIRST[..2]))
+        .await;
+    assert!(failed && text.contains("AC-1.3"), "{text}");
+    assert!(
+        !client
+            .build(&key, "report_task", report("TASK-1", FIRST))
+            .await
+            .1
+    );
+    assert_eq!(
+        client.status("PATCH", &first, accept).await,
+        StatusCode::NO_CONTENT
+    );
+    let (_, state) = client.send("GET", &build, None).await;
+    assert_eq!(state["tasks"][0]["status"], "accepted");
+    assert_eq!(state["tasks"][0]["commit"], "0123abc");
+    assert_eq!(state["tasks"][0]["criteria"][2]["evidence"], "Test grün");
+    assert_eq!(state["tasks"][1]["waitsFor"], json!([]));
+    assert_eq!(state["tasks"][2]["waitsFor"], json!(["TASK-2"]));
+
+    // A task that is opened again comes before the ones after it.
+    let open = Some(json!({ "status": "open" }));
+    client.status("PATCH", &first, open).await;
+    let (text, _) = client.build(&key, "next_task", json!({})).await;
+    assert!(
+        text.contains("schon einmal umgesetzt (Commit 0123abc)"),
+        "{text}"
+    );
+}
+
+#[sqlx::test]
+async fn claude_code_only_gets_what_the_owner_of_the_key_released(pool: PgPool) {
+    let owner = Client::signed_in(pool).await;
+    let design = owner.create_design().await;
+    let id = design.rsplit('/').next().unwrap();
+    let key = json!({ "name": "Bauen", "designId": id, "purpose": "build" });
+    let key = owner.create_token(key).await;
+    assert_eq!(release(&owner, &design).await, StatusCode::NO_CONTENT);
+    owner.build(&key, "next_task", json!({})).await;
+
+    // Later changes do not reach it until they are released, and then the task has to be read again.
+    let mut document = example();
+    document["tasks"][0]["goal"] = json!("Etwas anderes");
+    let change = json!({ "version": 1, "document": document });
+    owner.send("PUT", &design, Some(change)).await;
+    let outdated = Some(json!({ "version": 1 }));
+    let build = format!("{design}/build");
+    assert_eq!(
+        owner.status("PUT", &build, outdated).await,
+        StatusCode::CONFLICT
+    );
+    let (text, _) = owner.build(&key, "next_task", json!({})).await;
+    assert!(!text.contains("Etwas anderes"));
+    assert_eq!(release(&owner, &design).await, StatusCode::NO_CONTENT);
+    let (text, failed) = owner
+        .build(&key, "report_task", report("TASK-1", FIRST))
+        .await;
+    assert!(failed && text.contains("neu freigegeben"), "{text}");
+    let (text, _) = owner.build(&key, "next_task", json!({})).await;
+    assert!(text.contains("Etwas anderes"));
+
+    // What another editor releases does not become an instruction for the owner's computer.
+    let editor = owner.invite("Eva").await;
+    owner.share(&design, "Eva", "editor").await;
+    assert_eq!(release(&editor, &design).await, StatusCode::NO_CONTENT);
+    let (text, failed) = owner.build(&key, "next_task", json!({})).await;
+    assert!(failed && text.contains("Eva"), "{text}");
+
+    // Readers see the progress but cannot release, answer or build.
+    owner.share(&design, "Eva", "viewer").await;
+    assert_eq!(release(&editor, &design).await, StatusCode::FORBIDDEN);
+    assert_eq!(editor.status("GET", &build, None).await, StatusCode::OK);
+    let body = json!({ "name": "Bauen", "designId": id, "purpose": "build" });
+    let status = editor
+        .status("POST", "/api/account/tokens", Some(body))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // A key for building cannot change the design, and a key for designing cannot report tasks.
+    let (status, _) = owner.mcp(&key, "tools/list", json!({})).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let other = owner.create_token(json!({ "name": "Entwerfen" })).await;
+    let (status, _) = owner
+        .mcp_at("/mcp/build", &other, "tools/list", json!({}))
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[sqlx::test]
+async fn an_unfinished_design_cannot_be_released(pool: PgPool) {
+    let client = Client::signed_in(pool).await;
+    let mut document = example();
+    document["requirements"][0]["criteria"] = json!([]);
+    let body = json!({ "document": document });
+    let (_, created) = client.send("POST", "/api/designs", Some(body)).await;
+    let design = format!("/api/designs/{}", created["id"].as_str().unwrap());
+    assert_eq!(
+        release(&client, &design).await,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let (_, state) = client.send("GET", &format!("{design}/build"), None).await;
+    assert_eq!(state, json!({ "released": null, "tasks": [] }));
 }

@@ -26,6 +26,7 @@
   } from './lib/model';
   import { DesignStore, type SaveState } from './lib/store.svelte';
   import AssistPanel from './AssistPanel.svelte';
+  import Build from './Build.svelte';
   import Canvas from './Canvas.svelte';
   import Detail from './Detail.svelte';
   import Export from './Export.svelte';
@@ -45,7 +46,7 @@
     onclose?: () => void;
   } = $props();
 
-  const SECTIONS = { DIAGRAM: 'Diagramm', PLAN: 'Plan', EXPORT: 'Export' } as const;
+  const SECTIONS = { DIAGRAM: 'Diagramm', PLAN: 'Plan', EXPORT: 'Export', BUILD: 'Umsetzung' } as const;
   type Section = keyof typeof SECTIONS;
 
   const SAVE_TEXTS: Record<SaveState, string> = {
@@ -78,8 +79,10 @@
     : CONTEXT;
   let chosen = $state.raw([start, fromAddress()]);
   const sectionOf = (address: string): Section =>
-    address === 'PLAN' || address === 'EXPORT' ? address : 'DIAGRAM';
+    address === 'PLAN' || address === 'EXPORT' || (address === 'BUILD' && onclose) ? address : 'DIAGRAM';
   let section = $state(sectionOf(fromAddress()));
+  // Only people with an account can follow the implementation.
+  const sections = $derived(Object.entries(SECTIONS).filter(([id]) => id !== 'BUILD' || onclose));
   const planParts = $derived([
     { id: 'requirements', name: 'Anforderungen', count: design.requirements.length },
     { id: 'decisions', name: 'Entscheidungen', count: design.decisions.length },
@@ -153,6 +156,7 @@
 
   /** Leads to where something can be changed. */
   async function reveal(id: string) {
+    if (id === 'EXPORT') return openSection(id);
     const { elements, fields } = indexOf(design);
     const field = fields.get(id);
     const relation = design.relations.find((item) => item.id === id);
@@ -225,13 +229,13 @@
 <svelte:window onkeydown={handleKey} onbeforeunload={warnAboutUnsaved} onpopstate={followAddress} />
 <svelte:head><title>{design.project.name || 'Ohne Namen'} | System Designer</title></svelte:head>
 
-<div class={['editor', { plain: section === 'EXPORT', bare: store.readonly && section !== 'DIAGRAM' }]}>
+<div class={['editor', { plain: section === 'EXPORT' || section === 'BUILD', bare: store.readonly && section !== 'DIAGRAM' }]}>
   <header>
     {#if onclose}
       <button class="button quiet" onclick={close}>Alle Entwürfe</button>
     {/if}
     <nav class="sections" aria-label="Bereiche">
-      {#each Object.entries(SECTIONS) as [id, name] (id)}
+      {#each sections as [id, name] (id)}
         <button
           class="view"
           aria-current={id === section ? 'page' : undefined}
@@ -358,6 +362,8 @@
       <Plan {store} />
     {:else if section === 'EXPORT'}
       <Export {design} onopen={reveal} />
+    {:else if section === 'BUILD'}
+      <Build {store} onopen={reveal} />
     {:else if detail}
       {#key place}<Detail {store} {place} onopen={go} />{/key}
     {:else}

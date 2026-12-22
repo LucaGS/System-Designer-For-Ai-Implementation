@@ -23,11 +23,24 @@ use crate::{
 /// Makes keys easy to recognise, also for tools that search code for secrets.
 const PREFIX: &str = "sysd_";
 
+/// What a key is for. Each kind has its own MCP server.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize, sqlx::Type)]
+#[serde(rename_all = "lowercase")]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
+pub enum Purpose {
+    /// Reads and changes designs.
+    #[default]
+    Design,
+    /// Fetches the tasks of one design and reports on them.
+    Build,
+}
+
 #[derive(Serialize, FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct Token {
     id: Uuid,
     name: String,
+    purpose: Purpose,
     /// Name of the only design the key reaches.
     design: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
@@ -41,6 +54,8 @@ pub struct Token {
 pub struct Create {
     name: String,
     design_id: Option<Uuid>,
+    #[serde(default)]
+    purpose: Purpose,
 }
 
 #[derive(Serialize)]
@@ -61,7 +76,7 @@ pub async fn list(
     Extension(user): Extension<User>,
 ) -> Result<Json<Vec<Token>>, ApiError> {
     let tokens = sqlx::query_as(
-        "select api_tokens.id, api_tokens.name, document #>> '{project,name}' as design,
+        "select api_tokens.id, api_tokens.name, purpose, document #>> '{project,name}' as design,
                 api_tokens.created_at, last_used_at
          from api_tokens left join designs on designs.id = design_id
          where user_id = $1 order by api_tokens.created_at desc",
@@ -77,17 +92,26 @@ pub async fn create(
     Extension(user): Extension<User>,
     Json(body): Json<Create>,
 ) -> Result<(StatusCode, Json<Created>), ApiError> {
-    if let Some(design_id) = body.design_id {
-        sharing::require(&state, &user, design_id, Access::Viewer).await?;
+    match (body.purpose, body.design_id) {
+        (Purpose::Design, None) => {}
+        (Purpose::Design, Some(id)) => {
+            sharing::require(&state, &user, id, Access::Viewer).await?;
+        }
+        (Purpose::Build, Some(id)) => {
+            sharing::require(&state, &user, id, Access::Editor).await?;
+        }
+        (Purpose::Build, None) => return Err(ApiError::NotFound),
     }
     let token = format!("{PREFIX}{}", random_token());
     sqlx::query(
-        "insert into api_tokens (user_id, name, token_hash, design_id) values ($1, $2, $3, $4)",
+        "insert into api_tokens (user_id, name, token_hash, design_id, purpose)
+         values ($1, $2, $3, $4, $5)",
     )
     .bind(user.id)
     .bind(users::clean_name(&body.name)?)
     .bind(sha256(&token).as_slice())
     .bind(body.design_id)
+    .bind(body.purpose)
     .execute(&state.pool)
     .await?;
     Ok((StatusCode::CREATED, Json(Created { token })))
@@ -109,7 +133,7 @@ pub async fn remove(
 /// Lets only requests with a valid key through. Cookies do not count here, so other websites cannot
 /// use the MCP server through the browser of someone who is signed in.
 pub async fn require_token(
-    State(state): State<AppState>,
+    State((state, purpose)): State<(AppState, Purpose)>,
     mut request: Request,
     next: Next,
 ) -> Result<Response, Response> {
@@ -125,10 +149,11 @@ pub async fn require_token(
         .ok_or_else(refuse)?;
     let found: Option<(Uuid, String, bool, Option<Uuid>)> = sqlx::query_as(
         "update api_tokens set last_used_at = now() from users
-         where users.id = user_id and token_hash = $1 and not disabled
+         where users.id = user_id and token_hash = $1 and purpose = $2 and not disabled
          returning users.id, users.name, is_admin, design_id",
     )
     .bind(sha256(token.trim()).as_slice())
+    .bind(purpose)
     .fetch_optional(&state.pool)
     .await
     .map_err(|error| ApiError::from(error).into_response())?;

@@ -79,6 +79,12 @@ impl Engine {
         &self.0.tools
     }
 
+    /// The files and tasks that Claude Code gets from a design.
+    pub async fn release(&self, design: &Value) -> Result<Value, Failure> {
+        let outcome = self.answer("release", vec![design.to_string()]).await?;
+        Ok(outcome.result)
+    }
+
     pub async fn call(&self, design: &Value, name: &str, args: &Value) -> Result<Outcome, Failure> {
         let validator = self
             .0
@@ -91,10 +97,14 @@ impl Engine {
                 error.instance_path()
             )));
         }
+        let input = vec![design.to_string(), name.to_owned(), args.to_string()];
+        self.answer("call", input).await
+    }
+
+    async fn answer(&self, function: &'static str, input: Vec<String>) -> Result<Outcome, Failure> {
         let engine = self.0.clone();
-        let input = [design.to_string(), name.to_owned(), args.to_string()];
         let answer = tokio::task::spawn_blocking(move || {
-            let answer = run(&engine.source, "call", &input)?;
+            let answer = run(&engine.source, function, &input)?;
             Ok::<Answer, anyhow::Error>(serde_json::from_str(&answer)?)
         })
         .await
@@ -108,7 +118,7 @@ impl Engine {
                 result: result.unwrap_or_default(),
             }),
             Err(error) => {
-                tracing::error!(%error, name, "tool failed");
+                tracing::error!(%error, function, "engine failed");
                 Err(Failure("Im Werkzeug ist ein Fehler aufgetreten.".into()))
             }
         }
@@ -130,10 +140,11 @@ fn run(source: &str, function: &str, args: &[String]) -> anyhow::Result<String> 
             let function: Function = engine.get(function)?;
             match args {
                 [] => function.call::<_, String>(()),
+                [design] => function.call((design.as_str(),)),
                 [design, name, args] => {
                     function.call((design.as_str(), name.as_str(), args.as_str()))
                 }
-                _ => unreachable!("functions of the engine take none or three arguments"),
+                _ => unreachable!("functions of the engine take none, one or three arguments"),
             }
         })();
         result
