@@ -142,7 +142,8 @@ function overview(design: Design): string {
         `### ${id} ${title}\n\n${list(criteria.map((item) => `**${item.id}** ${item.text}`))}`,
     ),
     diagrams(design),
-    design.elements.length > 0 && '## Bausteine',
+    design.elements.length > 0 &&
+      `## Bausteine${project.repository ? '\n\nTeile davon hat ein Import im Code gefunden. Was er nicht erkannt hat, zum Beispiel Eingaben und Fehler, fehlt hier und steht nur im Code.' : ''}`,
     ...inPlace(design).map((element) => describe(design, element)),
     answered.length > 0 &&
       `## Geklärte Fragen\n\n${list(
@@ -528,7 +529,7 @@ function prompt(design: Design, task: Task, complete = false): string {
           ]
         : []),
       ...(imported.length > 0
-        ? [`Im Code gibt es schon ${named(imported)}. Lies die im Entwurf genannten Dateien, bevor du etwas änderst. Was der Entwurf darüber hinaus nennt, ist neu.`]
+        ? [`Im Code gibt es schon ${named(imported)}. Lies die im Entwurf genannten Dateien, bevor du etwas änderst. Was der Entwurf nennt und im Code fehlt, ist neu.`]
         : []),
       ...(neighbours.size > 0 ? [`Von ${named(neighbours)} zählt hier nur die Schnittstelle.`] : []),
       ...constraints,

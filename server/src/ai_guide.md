@@ -20,7 +20,7 @@ Bausteine mit `origin` hat ein Import im Code gefunden. Er erkennt nur einen Tei
 
 1. Lies den Code, den die Änderung betrifft, wenn du ihn lesen kannst.
 2. Berichtige im Entwurf nur, was die Änderung berührt: Angaben, die nicht stimmen, und Bausteine, die der Import übersehen hat. Bekommt ein Baustein `files`, gilt er als vorhanden und braucht keine Aufgabe.
-3. Ergänze Anforderungen, neue Operationen und Felder an den vorhandenen Bausteinen, Entscheidungen und Aufgaben. Neue Kriterien beschreiben auch, was gleich bleiben muss.
+3. Ergänze Anforderungen, neue Operationen und Felder an den vorhandenen Bausteinen, Entscheidungen und Aufgaben. Verbinde neue Bausteine direkt mit denen, deren Operationen sie benutzen, sonst fehlen diese in der Aufgabe. Neue Kriterien beschreiben auch, was gleich bleiben muss.
 4. Prüfe und lies den Export wie bei einem neuen Entwurf.
 
 # Was einen guten Entwurf ausmacht

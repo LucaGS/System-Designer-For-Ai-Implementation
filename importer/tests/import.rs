@@ -619,6 +619,7 @@ fn finds_the_code_behind_axum_routes() {
             }"#,
         ),
         ("server/src/users.rs", ""),
+        ("server/src/mcp.rs", ""),
         ("server/src/notes/mod.rs", ""),
         ("reader/Cargo.toml", "[package]\nname = \"reader\"\n"),
         // Zum Ausprobieren von Hand, eingebunden wird die Bibliothek.
@@ -640,4 +641,14 @@ fn finds_the_code_behind_axum_routes() {
         Some(json!(["server/src/lib.rs", "server/src/notes/mod.rs"]))
     );
     assert_eq!(operations(&design, "server"), ["ANY /mcp"]);
+    assert_eq!(
+        files("server"),
+        Some(json!([
+            "server/Cargo.toml",
+            "server/src/lib.rs",
+            "server/src/mcp.rs",
+            "server/src/notes/mod.rs",
+            "server/src/users.rs"
+        ]))
+    );
 }

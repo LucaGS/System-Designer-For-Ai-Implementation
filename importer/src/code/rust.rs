@@ -51,7 +51,7 @@ pub fn operations(files: &[File], warnings: &mut Vec<String>) -> Vec<Found> {
 
 /// Datei zu einem Verweis wie `designs::list`, falls sie eindeutig ist.
 fn handler_file(files: &[File], handler: &str) -> Option<String> {
-    let module = re!(r"(\w+)::\w+$").captures(handler)?;
+    let module = re!(r"^(?:\w+::)*(\w+)::\w+").captures(handler)?;
     let (file, folder) = (
         format!("/{}.rs", &module[1]),
         format!("/{}/mod.rs", &module[1]),
