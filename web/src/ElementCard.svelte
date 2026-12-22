@@ -3,8 +3,12 @@
   import type { ElementNode } from './lib/flow';
   import { KIND_NAMES } from './lib/model';
 
+  // Keeps cards readable. The inspector shows all fields.
+  const MAX_FIELDS = 8;
+
   let { data, selected }: NodeProps<ElementNode> = $props();
   const element = $derived(data.element);
+  const fields = $derived(element.fields ?? []);
 </script>
 
 <div class={["card", element.kind, { selected }]}>
@@ -12,12 +16,15 @@
     <strong>{element.name || 'Ohne Namen'}</strong>
     <span>{KIND_NAMES[element.kind]}, {element.id}</span>
   </div>
-  {#if element.fields?.length}
+  {#if fields.length > 0}
     <table>
       <tbody>
-        {#each element.fields as field, index (index)}
+        {#each fields.slice(0, MAX_FIELDS) as field, index (index)}
           <tr><td>{field.name}</td><td>{field.type}</td></tr>
         {/each}
+        {#if fields.length > MAX_FIELDS}
+          <tr><td colspan="2" class="more">und {fields.length - MAX_FIELDS} weitere</td></tr>
+        {/if}
       </tbody>
     </table>
   {/if}
@@ -122,6 +129,10 @@
 
   td + td {
     padding-left: 0;
+    color: var(--ink-soft);
+  }
+
+  .more {
     color: var(--ink-soft);
   }
 </style>
