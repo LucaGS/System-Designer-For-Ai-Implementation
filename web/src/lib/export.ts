@@ -52,15 +52,23 @@ export function exportFiles(design: Design, fromApp = false): ExportFile[] {
 /** A repository that already exists can have a CLAUDE.md of its own. Claude Code reads both files. */
 const rulesPath = ({ project }: Design) => (project.repository ? '.claude/rules/entwurf.md' : 'CLAUDE.md');
 
-/** The user's rules go out unchanged. The server accepts any file name, so it is made safe here. */
-function ownRules({ rules = [] }: Design): ExportFile[] {
+/** Where each rule goes, by its ID. The server accepts any file name, so it is made safe here. */
+function ruleFiles({ rules = [] }: Design): Map<string, string> {
   const taken = new Set<string>();
-  return rules.map(({ id, file, content }) => {
-    let name = cleanFileName(file) || `${slug(id)}.md`;
-    if (taken.has(name.toLowerCase())) name = `${name.slice(0, -3)}-${slug(id)}.md`;
-    taken.add(name.toLowerCase());
-    return { path: `.claude/rules/${name}`, content };
-  });
+  return new Map(
+    rules.map(({ id, file }) => {
+      let name = cleanFileName(file) || `${slug(id)}.md`;
+      if (taken.has(name.toLowerCase())) name = `${name.slice(0, -3)}-${slug(id)}.md`;
+      taken.add(name.toLowerCase());
+      return [id, `.claude/rules/${name}`];
+    }),
+  );
+}
+
+/** The user's rules go out unchanged. */
+function ownRules(design: Design): ExportFile[] {
+  const files = ruleFiles(design);
+  return (design.rules ?? []).map(({ id, content }) => ({ path: files.get(id)!, content }));
 }
 
 const page = (...blocks: (string | false | undefined)[]) => `${blocks.filter(Boolean).join('\n\n')}\n`;
@@ -353,6 +361,27 @@ function subject(design: Design, task: Task) {
   return { built, inside, touched, relevant, requirements, criteria };
 }
 
+/** What only tasks after this one build. It would distract here. */
+function laterThan(design: Design, task: Task): Set<string> {
+  const { ordered } = inOrder(design);
+  const position = ordered.indexOf(task.id);
+  const later = design.tasks.filter(({ id }) => ordered.indexOf(id) > position);
+  const earlier = design.tasks.filter(({ id }) => ordered.indexOf(id) <= position);
+  const known = new Set(earlier.flatMap(({ builds }) => builds));
+  return new Set(later.flatMap(({ builds }) => builds).filter((id) => !known.has(id)));
+}
+
+/**
+ * Modules that a task before this one built in a neighbour. A page that calls a service needs the
+ * operations of its modules, while its relation only leads to the service.
+ */
+function preparedIn(design: Design, task: Task, neighbours: Set<string>): string[] {
+  const before = design.tasks.filter(({ id }) => task.dependsOn.includes(id)).flatMap(({ builds }) => builds);
+  return design.elements
+    .filter(({ id, kind, parent }) => kind === 'module' && parent && neighbours.has(parent) && before.includes(id))
+    .map(({ id }) => id);
+}
+
 export interface ReleasedTask {
   id: string;
   title: string;
@@ -381,11 +410,13 @@ export function releaseTasks(design: Design): ReleasedTask[] {
         ...(task.builds.includes(to) ? [from] : []),
       ]),
     );
+    for (const module of preparedIn(design, task, next)) next.add(module);
+    const later = laterThan(design, task);
     const around = design.elements.filter(
       (element) =>
         !own.has(element) &&
         element.kind !== 'actor' &&
-        (next.has(element.id) || element.fields?.some((field) => fields.has(field.id))),
+        ((next.has(element.id) && (element.origin || !later.has(element.id))) || element.fields?.some((field) => fields.has(field.id))),
     );
     return {
       id,
@@ -447,19 +478,17 @@ function prompt(design: Design, task: Task, complete = false): string {
       .filter(({ id }) => ordered.indexOf(id) < ordered.indexOf(task.id))
       .flatMap(({ builds }) => builds),
   );
-  const later = new Set(
-    design.tasks.flatMap(({ builds }) => builds).filter((id) => !task.builds.includes(id) && !earlier.has(id)),
-  );
+  const later = laterThan(design, task);
   const neighbours = new Set(
     design.relations.flatMap(({ from, to }) => {
       if (touched.has(from) === touched.has(to)) return [];
       const other = touched.has(from) ? to : from;
       const neighbour = elements.get(other);
-      // What only a later task builds would distract here.
       const matters = neighbour && neighbour.kind !== 'actor' && (neighbour.origin || !later.has(other));
       return matters ? [other] : [];
     }),
   );
+  for (const module of preparedIn(design, task, neighbours)) if (!touched.has(module)) neighbours.add(module);
   const isThere = ({ id, origin }: Element) => origin !== undefined || earlier.has(id);
   const added = built.filter((element) => !isThere(element)).map(({ id }) => id);
   const changed = built.filter(isThere).map(({ id }) => id);
@@ -469,7 +498,8 @@ function prompt(design: Design, task: Task, complete = false): string {
   const constraints = task.constraints
     .filter(({ text }) => text.trim())
     .map(({ text, source }) => {
-      const origin = source.replace(/^project\.stack$/, 'Stack').replace(/^project\..*$/, 'Projekt');
+      const origin =
+        ruleFiles(design).get(source) ?? source.replace(/^project\.stack$/, 'Stack').replace(/^project\..*$/, 'Projekt');
       if (!origin) return sentence(text);
       const ending = text.trim().endsWith(FENCE) ? `\n(${origin})` : ` (${origin}).`;
       return text.trim().replace(/\.$/, '') + ending;
@@ -498,7 +528,7 @@ function prompt(design: Design, task: Task, complete = false): string {
           ]
         : []),
       ...(imported.length > 0
-        ? [`Im Code gibt es schon ${named(imported)}. Lies die im Entwurf genannten Dateien, bevor du etwas änderst.`]
+        ? [`Im Code gibt es schon ${named(imported)}. Lies die im Entwurf genannten Dateien, bevor du etwas änderst. Was der Entwurf darüber hinaus nennt, ist neu.`]
         : []),
       ...(neighbours.size > 0 ? [`Von ${named(neighbours)} zählt hier nur die Schnittstelle.`] : []),
       ...constraints,

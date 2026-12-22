@@ -405,6 +405,8 @@ pub struct Component {
     pub description: Option<String>,
     pub files: BTreeSet<String>,
     pub operations: Vec<FoundOperation>,
+    /// Pfad einer Schnittstelle → Dateien, in denen sie steht
+    pub sources: BTreeMap<String, BTreeSet<String>>,
     pub entities: Vec<FoundEntity>,
 }
 
@@ -561,8 +563,17 @@ pub fn scan(repo: &Repo, warnings: &mut Vec<String>) -> Inventory {
                 && other.dir != manifest.dir
                 && is_inside(&other.dir, &manifest.dir)
         });
+        // Ein kleines Programm neben dem Code macht aus einer eingebundenen Bibliothek keinen Dienst.
+        let is_library = manifest.name.as_ref().is_some_and(|name| {
+            manifests.iter().any(|other| {
+                other.eco == manifest.eco
+                    && other.dir != manifest.dir
+                    && (other.dependencies.iter()).any(|dep| !dep.dev && dep.name == *name)
+            })
+        });
         let plain_service = ui.is_none()
             && server.is_none()
+            && !is_library
             && (manifest.runnable || (!wraps_other && is_deployed(repo, &manifest.dir)));
 
         let mut found = Vec::new();
@@ -594,6 +605,7 @@ pub fn scan(repo: &Repo, warnings: &mut Vec<String>) -> Inventory {
                 description: describe(repo, manifest),
                 files: manifest.files.clone(),
                 operations: Vec::new(),
+                sources: BTreeMap::new(),
                 entities: Vec::new(),
             });
         }

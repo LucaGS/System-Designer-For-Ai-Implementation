@@ -178,7 +178,7 @@ const DEFINITIONS: Definition[] = [
   saving(
     'save_elements',
     'Bausteine speichern',
-    `Legt Bausteine des Diagramms an oder ändert sie, samt Operationen und Feldern. actor: Person oder Rolle, ui: Oberfläche, service: laufender Teil mit Logik, datastore: Speicher, external: fremdes System, module: Teil eines service oder einer ui, entity: Datenobjekt in einem datastore. operations haben nur service, external und module, fields nur entity. Nicht genannte Operationen und Felder bleiben. ${LISTS.replace('Liste', 'Liste satisfies, inputs, outputs oder errors')} Lege Datenobjekte vor den Operationen an, die ihre Felder verwenden.`,
+    `Legt Bausteine des Diagramms an oder ändert sie, samt Operationen und Feldern. actor: Person oder Rolle, ui: Oberfläche, service: laufender Teil mit Logik, datastore: Speicher, external: fremdes System, module: Teil eines service oder einer ui, entity: Datenobjekt in einem datastore. operations haben nur service, external und module, fields nur entity. Nicht genannte Operationen und Felder bleiben. ${LISTS.replace('Liste', 'Liste satisfies, files, inputs, outputs oder errors')} Lege Datenobjekte vor den Operationen an, die ihre Felder verwenden.`,
     object(
       {
         id,
@@ -187,6 +187,7 @@ const DEFINITIONS: Definition[] = [
         parent: text('Nur bei module und entity: ID oder genauer Name des Bausteins, in dem es liegt'),
         description: text('Wofür er zuständig ist'),
         satisfies: listOf(text(), 'IDs der Anforderungen, zu denen er beiträgt'),
+        files: listOf(text(), 'Nur für Bausteine, die es im Code schon gibt: Pfade der Dateien, in denen er steht'),
         operations: listOf(
           object(
             {
@@ -405,7 +406,7 @@ function allIds(design: Design): Set<string> {
 }
 
 function saveElement(design: Design, item: any): [Design, unknown] {
-  const { id: given, kind, name, parent, description, satisfies, operations = [], fields = [] } = item;
+  const { id: given, kind, name, parent, description, satisfies, files, operations = [], fields = [] } = item;
   const old: Element | undefined = given
     ? exists(design.elements, given)
     : design.elements.find((other) => other.name === name && (!kind || other.kind === kind));
@@ -430,6 +431,7 @@ function saveElement(design: Design, item: any): [Design, unknown] {
     ...(home && { parent: home.id }),
     ...(description !== undefined && { description }),
     ...(satisfies && { satisfies: unique(satisfies) }),
+    ...(files && { origin: files.length > 0 ? { files: unique(files) } : undefined }),
   });
   const own = () => indexOf(next).elements.get(key!)!;
 
@@ -468,7 +470,9 @@ function params(design: Design, items: Param[]): Param[] {
     if (!field) return { ...rest, type: type ?? '', ...(rule && { rule }) };
     if (fields.has(field)) return { ...rest, field };
     const dot = field.lastIndexOf('.');
-    const owner = dot > 0 ? element(design, field.slice(0, dot)) : undefined;
+    // A module often has the name of the data it works on, but only the data has fields.
+    const data = { ...design, elements: design.elements.filter(({ kind }) => kind === 'entity') };
+    const owner = dot > 0 ? element(data, field.slice(0, dot)) : undefined;
     const found = owner?.fields?.find(({ name }) => name === field.slice(dot + 1));
     if (!found) throw new ToolError(`Es gibt kein Feld „${field}“. Lege es zuerst an oder gib type statt field an.`);
     return { ...rest, field: found.id };

@@ -58,6 +58,8 @@ pub fn scan(repo: &Repo, inventory: &mut Inventory, warnings: &mut Vec<String>) 
             _ => continue,
         };
         for (path, operation) in operations {
+            let sources = component.sources.entry(operation.path.clone());
+            sources.or_default().insert(path.clone());
             if !component.operations.contains(&operation) {
                 component.operations.push(operation);
             }
