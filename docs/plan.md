@@ -19,7 +19,7 @@
 
 Ein Entwurf wird als ein JSONB-Dokument gespeichert. Die Tabelle hat von Anfang an eine Besitzer-Spalte, damit Benutzerkonten später ohne Umbau der Daten möglich sind.
 
-Läuft der Editor im Test mit 1.000 Elementen nicht flüssig, ersetzt eine Darstellung per Canvas oder WebGL die von Svelte Flow. Das Entwurfsmodell bleibt davon unberührt.
+Svelte Flow reicht für große Entwürfe aus. In einem Test mit 1.000 Elementen und rund 1.900 Verbindungen, gemessen in einem Browser ohne Grafikkarte, lief der Editor herangezoomt mit 60 Bildern pro Sekunde und mit allen Elementen im Bild mit 33 bis 40. Eine eigene Darstellung per Canvas oder WebGL ist deshalb nicht nötig. Der Test lässt sich mit `npm run bench` wiederholen.
 
 ## Nicht in der ersten Version
 

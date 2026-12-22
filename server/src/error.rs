@@ -1,0 +1,69 @@
+use axum::{
+    Json,
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
+use serde_json::json;
+
+pub enum ApiError {
+    Unauthorized,
+    WrongPassword,
+    TooManyAttempts,
+    NotFound,
+    Conflict,
+    InvalidDocument(String),
+    Internal(sqlx::Error),
+}
+
+impl From<sqlx::Error> for ApiError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Internal(error)
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let (status, code, message) = match self {
+            Self::Unauthorized => (
+                StatusCode::UNAUTHORIZED,
+                "unauthorized",
+                "Melde dich an, um weiterzuarbeiten.".into(),
+            ),
+            Self::WrongPassword => (
+                StatusCode::UNAUTHORIZED,
+                "wrong_password",
+                "Das Passwort stimmt nicht.".into(),
+            ),
+            Self::TooManyAttempts => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "too_many_attempts",
+                "Zu viele Fehlversuche. Warte eine Minute und versuche es dann erneut.".into(),
+            ),
+            Self::NotFound => (
+                StatusCode::NOT_FOUND,
+                "not_found",
+                "Das gibt es nicht oder nicht mehr.".into(),
+            ),
+            Self::Conflict => (
+                StatusCode::CONFLICT,
+                "conflict",
+                "Der Entwurf wurde inzwischen an anderer Stelle geändert.".into(),
+            ),
+            Self::InvalidDocument(detail) => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid_document",
+                format!("Der Entwurf hat nicht die erwartete Form: {detail}"),
+            ),
+            Self::Internal(error) => {
+                tracing::error!(%error, "database error");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal",
+                    "Auf dem Server ist ein Fehler aufgetreten.".into(),
+                )
+            }
+        };
+        let body = json!({ "error": { "code": code, "message": message } });
+        (status, Json(body)).into_response()
+    }
+}

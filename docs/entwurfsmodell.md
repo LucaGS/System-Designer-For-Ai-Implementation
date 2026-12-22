@@ -15,7 +15,7 @@ Ein Entwurf ist ein JSON-Dokument. Das Diagramm ist eine Ansicht darauf, die `.m
 | `tasks` | In welchen Schritten setzt Claude es um? | `TASK-1` |
 | `views` | Wo liegt welcher Baustein im Diagramm? | `VIEW-1` |
 
-IDs bleiben stabil: Beim Umbenennen ändern sie sich nicht, und nach dem Löschen wird keine neu vergeben. Deshalb steckt die Art eines Bausteins in `kind` und nicht in der ID.
+IDs bleiben stabil: Beim Umbenennen ändern sie sich nicht, und nach dem Löschen wird keine neu vergeben. Dafür merkt sich `counters` die zuletzt vergebene Nummer je Präfix. Deshalb steckt die Art eines Bausteins in `kind` und nicht in der ID.
 
 ## Bausteine
 
@@ -47,7 +47,7 @@ Von einer Prompt-Datei aus lässt sich so jede Vorgabe zurückverfolgen. In der 
 
 ## Regeln vor dem Export
 
-Das Schema prüft nur die Form. Diese Regeln prüft die App zusätzlich.
+Das Schema prüft nur die Form und lässt leere Texte zu, damit sich ein unfertiger Entwurf speichern lässt. Diese Regeln prüft die App zusätzlich.
 
 **Fehler, der Export ist gesperrt:**
 
@@ -57,6 +57,7 @@ Das Schema prüft nur die Form. Diese Regeln prüft die App zusätzlich.
 4. Jeder Baustein außer `actor` und `external` wird von mindestens einer Aufgabe gebaut.
 5. Die Abhängigkeiten der Aufgaben enthalten keinen Kreis.
 6. Es gibt keine offene Frage mit `blocking: true`.
+7. Namen, Ziele, Begründungen und Kriterien sind ausgefüllt.
 
 **Warnungen, der Export bleibt möglich:**
 

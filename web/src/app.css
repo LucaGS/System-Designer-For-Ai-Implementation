@@ -1,0 +1,105 @@
+:root {
+  --paper: #edf2f6;
+  --grid: #dbe4eb;
+  --sheet: #ffffff;
+  --ink: #14283a;
+  --ink-soft: #4b6174;
+  --line: #b3c2ce;
+  --mark: #c2185b;
+  --mark-soft: #fce8f0;
+
+  font-family: 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.45;
+  color: var(--ink);
+  background: var(--paper);
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--mark);
+  outline-offset: 2px;
+}
+
+.button {
+  padding: 0.4rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--sheet);
+  cursor: pointer;
+}
+
+.button:hover:not(:disabled) {
+  border-color: var(--ink);
+}
+
+.button:disabled {
+  color: var(--ink-soft);
+  opacity: 0.6;
+  cursor: default;
+}
+
+.button.primary {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--sheet);
+}
+
+.button.quiet {
+  border-color: transparent;
+  background: none;
+}
+
+.field {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.875rem;
+  color: var(--ink-soft);
+}
+
+.field > :is(input, select, textarea),
+.cell {
+  width: 100%;
+  min-width: 0;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--sheet);
+  color: var(--ink);
+  font-size: 0.9375rem;
+}
+
+.field > textarea {
+  resize: vertical;
+  field-sizing: content;
+  min-height: 4.5rem;
+}
+
+.error {
+  color: var(--mark);
+}

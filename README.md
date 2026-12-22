@@ -2,7 +2,7 @@
 
 Web-App, mit der man Software als Diagramm entwirft und den Entwurf als `.md`-Dateien exportiert, die Claude Code Schritt für Schritt umsetzt. Jeder erzeugte Prompt verweist auf die Anforderungen, Bausteine und Entscheidungen, aus denen er entstanden ist.
 
-**Stand:** Entwurfsmodell und Ausgabeformat sind beschrieben, Anwendungscode gibt es noch nicht.
+**Stand:** Der Diagramm-Editor läuft. KI-Unterstützung und Export folgen in Schritt 3 des [Plans](docs/plan.md).
 
 | Datei | Inhalt |
 | --- | --- |
@@ -11,3 +11,33 @@ Web-App, mit der man Software als Diagramm entwirft und den Entwurf als `.md`-Da
 | [schema/design.schema.json](schema/design.schema.json) | Dasselbe als JSON Schema |
 | [docs/ausgabeformat.md](docs/ausgabeformat.md) | Welche `.md`-Dateien entstehen und wie sie aufgebaut sind |
 | [docs/beispiel-link-sammlung](docs/beispiel-link-sammlung) | Ein Entwurf und sein von Hand geschriebener Export |
+
+## Lokal starten
+
+Voraussetzungen: Rust, Node.js 22 und Postgres.
+
+```sh
+cd web && npm ci && npm run build && cd ..
+cd server
+DATABASE_URL=postgres://localhost/designer APP_PASSWORD=mindestens-12-zeichen INSECURE_COOKIES=1 cargo run
+```
+
+Die App läuft dann auf http://localhost:8080. Für die Arbeit am Frontend zusätzlich `npm run dev` in `web/` starten, Vite leitet `/api` an den Server weiter.
+
+| Variable | Bedeutung |
+| --- | --- |
+| `DATABASE_URL` | Verbindung zu Postgres. Die Tabellen legt der Server beim Start an. |
+| `APP_PASSWORD` | Passwort für die Anmeldung, mindestens 12 Zeichen |
+| `PORT` | Port des Servers, ohne Angabe 8080 |
+| `WEB_DIR` | Ordner mit dem gebauten Frontend, ohne Angabe `../web/dist` |
+| `INSECURE_COOKIES` | `1` erlaubt die Anmeldung ohne HTTPS, nur für die lokale Entwicklung |
+
+## Prüfen
+
+```sh
+cd web && npm run check      # Typen und Tests des Frontends
+cd server && cargo test      # braucht DATABASE_URL und legt eigene Test-Datenbanken an
+cd web && APP_PASSWORD=… npm run bench   # misst einen Entwurf mit 1.000 Elementen, die App muss laufen
+```
+
+Für den Betrieb baut das `Dockerfile` Frontend und Server in ein Image. Der Healthcheck ist `/healthz`.
