@@ -21,6 +21,8 @@ RUN touch src/main.rs src/lib.rs && cargo build --release --locked
 
 FROM debian:bookworm-slim
 COPY --from=server /app/server/target/release/server /usr/local/bin/server
+# The slim image has none, and calls to Gemini need them.
+COPY --from=server /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=web /app/web/dist /srv/web
 COPY --from=web /app/web/dist-engine/engine.js /srv/engine.js
 ENV WEB_DIR=/srv/web ENGINE_FILE=/srv/engine.js
