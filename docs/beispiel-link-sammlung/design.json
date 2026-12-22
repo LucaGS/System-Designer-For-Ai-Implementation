@@ -1,5 +1,18 @@
 {
   "schemaVersion": 1,
+  "counters": {
+    "REQ": 4,
+    "EL": 6,
+    "REL": 7,
+    "DEC": 4,
+    "Q": 1,
+    "TASK": 3,
+    "VIEW": 2,
+    "AC-1": 3,
+    "AC-2": 2,
+    "AC-3": 2,
+    "AC-4": 2
+  },
   "project": {
     "name": "Link-Sammlung",
     "goal": "Links an einem Ort speichern und in Sekunden wiederfinden.",
@@ -448,17 +461,17 @@
         },
         {
           "element": "EL-2",
-          "x": 240,
+          "x": 320,
           "y": 0
         },
         {
           "element": "EL-3",
-          "x": 480,
+          "x": 640,
           "y": 0
         },
         {
           "element": "EL-4",
-          "x": 720,
+          "x": 960,
           "y": 0
         }
       ]

@@ -1,0 +1,127 @@
+<script lang="ts">
+  import { Handle, Position, type NodeProps } from '@xyflow/svelte';
+  import type { ElementNode } from './lib/flow';
+  import { KIND_NAMES } from './lib/model';
+
+  let { data, selected }: NodeProps<ElementNode> = $props();
+  const element = $derived(data.element);
+</script>
+
+<div class={["card", element.kind, { selected }]}>
+  <div class="head">
+    <strong>{element.name || 'Ohne Namen'}</strong>
+    <span>{KIND_NAMES[element.kind]}, {element.id}</span>
+  </div>
+  {#if element.fields?.length}
+    <table>
+      <tbody>
+        {#each element.fields as field, index (index)}
+          <tr><td>{field.name}</td><td>{field.type}</td></tr>
+        {/each}
+      </tbody>
+    </table>
+  {/if}
+</div>
+
+<!-- Lines may start and end at any handle, see ConnectionMode.Loose in Canvas.svelte. -->
+<Handle type="source" id="top" position={Position.Top} />
+<Handle type="source" id="right" position={Position.Right} />
+<Handle type="source" id="bottom" position={Position.Bottom} />
+<Handle type="source" id="left" position={Position.Left} />
+
+<style>
+  .card {
+    position: relative;
+    min-width: 9rem;
+    max-width: 16rem;
+    border: 1.5px solid var(--ink);
+    border-radius: 4px;
+    background: var(--sheet);
+    line-height: 1.25;
+  }
+
+  .head {
+    display: grid;
+    gap: 0.1rem;
+    padding: 0.6rem 0.9rem;
+  }
+
+  strong {
+    font-size: 1rem;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+  }
+
+  span {
+    font-size: 0.8125rem;
+    color: var(--ink-soft);
+  }
+
+  .selected {
+    border-color: var(--mark);
+    box-shadow: 0 0 0 3px var(--mark-soft);
+  }
+
+  .actor {
+    border-radius: 999px;
+    text-align: center;
+  }
+
+  .ui {
+    border-top-width: 10px;
+    border-radius: 6px;
+  }
+
+  .service {
+    background: var(--ink);
+    color: var(--sheet);
+  }
+
+  .service span {
+    color: #c3d1dc;
+  }
+
+  .external {
+    border-style: dashed;
+  }
+
+  .datastore {
+    border-radius: 50% / 14px;
+  }
+
+  .datastore .head {
+    padding-block: 1.6rem 0.8rem;
+    text-align: center;
+  }
+
+  .datastore::before {
+    position: absolute;
+    inset: -1.5px -1.5px auto;
+    height: 28px;
+    border: 1.5px solid;
+    border-color: inherit;
+    border-radius: 50%;
+    content: '';
+  }
+
+  .entity {
+    border-radius: 0;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+  }
+
+  td {
+    padding: 0.2rem 0.9rem;
+    border-top: 1px solid var(--line);
+    overflow-wrap: anywhere;
+  }
+
+  td + td {
+    padding-left: 0;
+    color: var(--ink-soft);
+  }
+</style>
