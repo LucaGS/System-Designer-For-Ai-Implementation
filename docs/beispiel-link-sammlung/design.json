@@ -1,0 +1,483 @@
+{
+  "schemaVersion": 1,
+  "project": {
+    "name": "Link-Sammlung",
+    "goal": "Links an einem Ort speichern und in Sekunden wiederfinden.",
+    "audience": "Eine einzelne Person auf dem eigenen Rechner.",
+    "nonGoals": [
+      "Anmeldung",
+      "Browser-Erweiterung",
+      "Bearbeiten und Löschen von Links"
+    ],
+    "stack": [
+      "Node.js 22",
+      "TypeScript",
+      "Hono",
+      "better-sqlite3",
+      "Vitest"
+    ],
+    "language": "de"
+  },
+  "requirements": [
+    {
+      "id": "REQ-1",
+      "title": "Links speichern",
+      "criteria": [
+        {
+          "id": "AC-1.1",
+          "text": "Ein Link mit gültiger http- oder https-URL und Titel wird gespeichert und steht danach oben in der Liste."
+        },
+        {
+          "id": "AC-1.2",
+          "text": "Bei ungültiger URL oder leerem Titel wird nichts gespeichert, und die Antwort nennt den Grund."
+        },
+        {
+          "id": "AC-1.3",
+          "text": "Dieselbe URL lässt sich nicht zweimal speichern."
+        }
+      ]
+    },
+    {
+      "id": "REQ-2",
+      "title": "Mit Tags ordnen",
+      "criteria": [
+        {
+          "id": "AC-2.1",
+          "text": "Ein Link kann beim Speichern beliebig viele Tags bekommen. `Rust`, ` rust ` und `RUST` ergeben denselben Tag."
+        },
+        {
+          "id": "AC-2.2",
+          "text": "Die Liste lässt sich auf einen Tag einschränken."
+        }
+      ]
+    },
+    {
+      "id": "REQ-3",
+      "title": "Suchen",
+      "criteria": [
+        {
+          "id": "AC-3.1",
+          "text": "Die Suche findet Teilwörter in Titel und URL ohne Rücksicht auf Groß- und Kleinschreibung, auch bei Umlauten."
+        },
+        {
+          "id": "AC-3.2",
+          "text": "Suche und Tag-Filter lassen sich kombinieren."
+        }
+      ]
+    },
+    {
+      "id": "REQ-4",
+      "title": "Im Browser bedienen",
+      "criteria": [
+        {
+          "id": "AC-4.1",
+          "text": "Speichern, Filtern und Suchen funktionieren im Browser, ohne dass die Seite neu lädt."
+        },
+        {
+          "id": "AC-4.2",
+          "text": "Fehlermeldungen der API stehen sichtbar am Formular, und die Eingaben bleiben erhalten."
+        }
+      ]
+    }
+  ],
+  "elements": [
+    {
+      "id": "EL-1",
+      "kind": "actor",
+      "name": "Nutzer",
+      "description": "Speichert und sucht Links.",
+      "satisfies": []
+    },
+    {
+      "id": "EL-2",
+      "kind": "ui",
+      "name": "Weboberfläche",
+      "description": "Eine Seite mit Formular, Suchfeld, Tag-Auswahl und Liste.",
+      "satisfies": [
+        "REQ-4"
+      ]
+    },
+    {
+      "id": "EL-3",
+      "kind": "service",
+      "name": "API-Server",
+      "description": "Prüft Eingaben, speichert Links und liefert die Weboberfläche aus.",
+      "satisfies": [
+        "REQ-1",
+        "REQ-2",
+        "REQ-3"
+      ],
+      "operations": [
+        {
+          "name": "POST /api/links",
+          "input": "{ url, title, tags?: string[] }",
+          "output": "201 mit Link",
+          "errors": [
+            "400 invalid_input",
+            "409 duplicate_url"
+          ]
+        },
+        {
+          "name": "GET /api/links",
+          "input": "Query tag?, q?",
+          "output": "200 mit Link[], neueste zuerst"
+        },
+        {
+          "name": "GET /api/tags",
+          "output": "200 mit string[], alphabetisch"
+        }
+      ]
+    },
+    {
+      "id": "EL-4",
+      "kind": "datastore",
+      "name": "SQLite-Datei",
+      "description": "Speichert alle Daten. Den Pfad gibt die Umgebungsvariable `DB_PATH` vor, sonst gilt `./data/links.db`.",
+      "satisfies": [
+        "REQ-1",
+        "REQ-2",
+        "REQ-3"
+      ]
+    },
+    {
+      "id": "EL-5",
+      "kind": "entity",
+      "name": "Link",
+      "description": "Ein gespeicherter Link.",
+      "satisfies": [
+        "REQ-1"
+      ],
+      "fields": [
+        {
+          "name": "id",
+          "type": "integer",
+          "rule": "Primärschlüssel"
+        },
+        {
+          "name": "url",
+          "type": "string",
+          "rule": "normalisiert mit `new URL(url).href`, eindeutig"
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "rule": "ohne Leerraum am Rand, 1 bis 200 Zeichen"
+        },
+        {
+          "name": "tags",
+          "type": "string[]",
+          "rule": "Namen der zugeordneten Tags, alphabetisch"
+        },
+        {
+          "name": "createdAt",
+          "type": "string",
+          "rule": "ISO 8601 in UTC"
+        }
+      ]
+    },
+    {
+      "id": "EL-6",
+      "kind": "entity",
+      "name": "Tag",
+      "description": "Ein Schlagwort, das mehrere Links teilen können.",
+      "satisfies": [
+        "REQ-2"
+      ],
+      "fields": [
+        {
+          "name": "name",
+          "type": "string",
+          "rule": "ohne Leerraum am Rand, kleingeschrieben, 1 bis 40 Zeichen, eindeutig"
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "id": "REL-1",
+      "from": "EL-1",
+      "to": "EL-2",
+      "kind": "uses",
+      "label": "bedient"
+    },
+    {
+      "id": "REL-2",
+      "from": "EL-2",
+      "to": "EL-3",
+      "kind": "calls",
+      "label": "HTTP und JSON"
+    },
+    {
+      "id": "REL-3",
+      "from": "EL-3",
+      "to": "EL-4",
+      "kind": "reads",
+      "label": "liest"
+    },
+    {
+      "id": "REL-4",
+      "from": "EL-3",
+      "to": "EL-4",
+      "kind": "writes",
+      "label": "schreibt"
+    },
+    {
+      "id": "REL-5",
+      "from": "EL-4",
+      "to": "EL-5",
+      "kind": "stores",
+      "label": "speichert"
+    },
+    {
+      "id": "REL-6",
+      "from": "EL-4",
+      "to": "EL-6",
+      "kind": "stores",
+      "label": "speichert"
+    },
+    {
+      "id": "REL-7",
+      "from": "EL-5",
+      "to": "EL-6",
+      "kind": "references",
+      "label": "hat",
+      "cardinality": "n:m"
+    }
+  ],
+  "decisions": [
+    {
+      "id": "DEC-1",
+      "title": "SQLite als Datenbank",
+      "reason": "Es gibt nur eine Person und einen Prozess. Eine Datei lässt sich ohne weiteren Dienst betreiben und sichern.",
+      "alternatives": [
+        {
+          "option": "Postgres",
+          "rejectedBecause": "Weil es einen zweiten Dienst ohne Nutzen für diesen Fall bedeutet."
+        }
+      ],
+      "affects": [
+        "EL-4"
+      ]
+    },
+    {
+      "id": "DEC-2",
+      "title": "Frontend ohne Framework und Build-Schritt",
+      "reason": "Die Oberfläche besteht aus einer Seite. HTML, CSS und ein JavaScript-Modul reichen dafür aus.",
+      "alternatives": [
+        {
+          "option": "Svelte und React",
+          "rejectedBecause": "Weil Werkzeuge und Abhängigkeiten den Umfang der Seite übersteigen."
+        }
+      ],
+      "affects": [
+        "EL-2"
+      ]
+    },
+    {
+      "id": "DEC-3",
+      "title": "Eigene Suchspalte statt `LIKE` auf dem Titel",
+      "reason": "`LIKE` ignoriert in SQLite die Groß- und Kleinschreibung nur bei ASCII-Zeichen und findet `Übung` deshalb nicht mit `übung`. Der Server speichert Titel und URL zusätzlich mit `toLowerCase()` in einer Spalte `search_text` und sucht darin.",
+      "alternatives": [
+        {
+          "option": "Volltextsuche mit FTS5",
+          "rejectedBecause": "Weil die übliche Zerlegung in Wörter keine beliebigen Teilwörter findet."
+        }
+      ],
+      "affects": [
+        "EL-3",
+        "EL-4"
+      ]
+    },
+    {
+      "id": "DEC-4",
+      "title": "Einheitliches Fehlerformat",
+      "reason": "Die Oberfläche zeigt jeden Fehler auf dieselbe Weise an. Die Form ist `{ \"error\": { \"code\": string, \"message\": string } }`, `message` ist Deutsch und für Nutzer lesbar.",
+      "alternatives": [
+        {
+          "option": "Nur Statuscodes",
+          "rejectedBecause": "Weil die Oberfläche dann eigene Texte pflegen müsste."
+        }
+      ],
+      "affects": [
+        "EL-2",
+        "EL-3"
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "Q-1",
+      "question": "Soll die Suche nach „übung“ auch „Übung“ finden?",
+      "blocking": true,
+      "answer": "Ja.",
+      "resultsIn": [
+        "DEC-3"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "TASK-1",
+      "title": "Links speichern und auflisten",
+      "goal": "Das Projekt ist eingerichtet, und über die API lassen sich Links speichern und auflisten.",
+      "dependsOn": [],
+      "builds": [
+        "EL-3",
+        "EL-4",
+        "EL-5"
+      ],
+      "criteria": [
+        "AC-1.1",
+        "AC-1.2",
+        "AC-1.3"
+      ],
+      "constraints": [
+        {
+          "text": "Richte das Projekt mit dem Stack aus dem Entwurf ein. `npm run check` und `npm run dev` funktionieren wie in `CLAUDE.md` beschrieben.",
+          "source": "project.stack"
+        },
+        {
+          "text": "Setze `POST /api/links` und `GET /api/links` um, vorerst ohne `tags`, `tag` und `q`.",
+          "source": "EL-3"
+        },
+        {
+          "text": "Die Datenbankdatei und ihr Ordner entstehen beim ersten Start von selbst. Tests nutzen eine Datenbank im Speicher.",
+          "source": "EL-4"
+        },
+        {
+          "text": "Die Eindeutigkeit der URL sichert die Datenbank, nicht nur eine Abfrage vor dem Speichern.",
+          "source": "AC-1.3"
+        },
+        {
+          "text": "Haben zwei Links denselben Zeitstempel, steht der mit der höheren `id` zuerst.",
+          "source": "AC-1.1"
+        }
+      ],
+      "outOfScope": "Tags und Suche (TASK-2) sowie die Weboberfläche (TASK-3).",
+      "verify": "Führe `npm run check` aus und zeige die Ausgabe. Starte danach den Server, speichere mit `curl` einen Link und zeige die Antwort."
+    },
+    {
+      "id": "TASK-2",
+      "title": "Tags und Suche ergänzen",
+      "goal": "Links lassen sich mit Tags speichern, nach einem Tag filtern und durchsuchen.",
+      "dependsOn": [
+        "TASK-1"
+      ],
+      "builds": [
+        "EL-3",
+        "EL-4",
+        "EL-6"
+      ],
+      "criteria": [
+        "AC-2.1",
+        "AC-2.2",
+        "AC-3.1",
+        "AC-3.2"
+      ],
+      "constraints": [
+        {
+          "text": "Erweitere `POST /api/links` um `tags` und `GET /api/links` um `tag` und `q`. Ergänze `GET /api/tags`.",
+          "source": "EL-3"
+        },
+        {
+          "text": "Link und Tags werden zusammen gespeichert oder gar nicht.",
+          "source": "EL-4"
+        },
+        {
+          "text": "Die Suche nutzt die Spalte `search_text`. `%` und `_` in der Eingabe sind normale Zeichen.",
+          "source": "AC-3.1"
+        },
+        {
+          "text": "Links aus einer Datenbank von TASK-1 bleiben erhalten und sind danach auffindbar.",
+          "source": "EL-4"
+        }
+      ],
+      "outOfScope": "Die Weboberfläche (TASK-3). Tags lassen sich nachträglich weder ändern noch löschen.",
+      "verify": "Führe `npm run check` aus und zeige die Ausgabe. Die Tests aus TASK-1 laufen unverändert weiter."
+    },
+    {
+      "id": "TASK-3",
+      "title": "Weboberfläche bauen",
+      "goal": "Alle Funktionen der API sind auf einer Seite im Browser bedienbar.",
+      "dependsOn": [
+        "TASK-1",
+        "TASK-2"
+      ],
+      "builds": [
+        "EL-2"
+      ],
+      "criteria": [
+        "AC-4.1",
+        "AC-4.2"
+      ],
+      "constraints": [
+        {
+          "text": "Der API-Server liefert die Seite unter `/` aus, ohne Framework und Build-Schritt.",
+          "source": "DEC-2"
+        },
+        {
+          "text": "Die Seite enthält ein Formular für URL, Titel und Tags (mit Komma getrennt), ein Suchfeld, eine Tag-Auswahl und die Liste.",
+          "source": "EL-2"
+        },
+        {
+          "text": "Titel, URLs und Tags werden als Text eingefügt, nie als HTML.",
+          "source": "EL-2"
+        },
+        {
+          "text": "Trifft die Antwort auf eine ältere Suche verspätet ein, überschreibt sie das neuere Ergebnis nicht.",
+          "source": "AC-4.1"
+        },
+        {
+          "text": "Die Seite ist mit der Tastatur bedienbar und auf 375 Pixel Breite ohne seitliches Scrollen nutzbar.",
+          "source": "EL-2"
+        }
+      ],
+      "outOfScope": "Änderungen an der API. Falls eine nötig scheint, halte an und frage nach.",
+      "verify": "Führe `npm run check` aus und zeige die Ausgabe. Zeige je einen Screenshot der Liste und der Fehlermeldung. Wenn du keinen Browser steuern kannst, sag das und beschreibe, was von Hand zu prüfen ist."
+    }
+  ],
+  "views": [
+    {
+      "id": "VIEW-1",
+      "name": "Überblick",
+      "nodes": [
+        {
+          "element": "EL-1",
+          "x": 0,
+          "y": 0
+        },
+        {
+          "element": "EL-2",
+          "x": 240,
+          "y": 0
+        },
+        {
+          "element": "EL-3",
+          "x": 480,
+          "y": 0
+        },
+        {
+          "element": "EL-4",
+          "x": 720,
+          "y": 0
+        }
+      ]
+    },
+    {
+      "id": "VIEW-2",
+      "name": "Datenmodell",
+      "nodes": [
+        {
+          "element": "EL-5",
+          "x": 0,
+          "y": 0
+        },
+        {
+          "element": "EL-6",
+          "x": 280,
+          "y": 0
+        }
+      ]
+    }
+  ]
+}
