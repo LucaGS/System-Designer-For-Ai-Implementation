@@ -512,14 +512,18 @@ fn stack(inventory: &Inventory) -> Vec<String> {
     out
 }
 
-/// Geschätzte Höhe einer Karte im Editor, siehe `web/src/ElementCard.svelte`.
+/// Geschätzte Höhe einer Karte im Editor. Sie zeigt höchstens acht Felder und darunter
+/// die Zahl der übrigen, siehe `web/src/ElementCard.svelte`.
 fn card_height(element: &Element) -> i32 {
+    const SHOWN: usize = 8;
     let lines = |text: &str| text.chars().count().div_ceil(16).max(1) as i32;
     let rows = element
         .fields
         .iter()
+        .take(SHOWN)
         .map(|field| 8 + 18 * lines(&field.name).max(lines(&field.ty)));
-    64 + rows.sum::<i32>()
+    let more = if element.fields.len() > SHOWN { 26 } else { 0 };
+    64 + rows.sum::<i32>() + more
 }
 
 /// Eine Ansicht für den Aufbau, eine zweite für das Datenmodell.
