@@ -200,6 +200,11 @@ pub fn router(state: AppState, web_dir: &Path) -> Router {
         .merge(pages)
         .layer(security_header("x-content-type-options", "nosniff"))
         .layer(security_header("referrer-policy", "same-origin"))
+        // Browsers ignore it on plain http, so it does not get in the way of local development.
+        .layer(security_header(
+            "strict-transport-security",
+            "max-age=31536000",
+        ))
         .layer(security_header(
             "content-security-policy",
             "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \

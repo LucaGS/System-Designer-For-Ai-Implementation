@@ -165,12 +165,23 @@ pub async fn remove_share(
     } else {
         Access::Manager
     };
-    require(&state, &user, id, needed).await?;
-    sqlx::query("delete from shares where design_id = $1 and user_id = $2")
-        .bind(id)
-        .bind(user_id)
-        .execute(&state.pool)
-        .await?;
+    let access = require(&state, &user, id, needed).await?;
+    if access == Access::Owner && user_id == user.id {
+        return Err(ApiError::AlreadyOwner);
+    }
+    let mut transaction = state.pool.begin().await?;
+    for statement in [
+        "delete from shares where design_id = $1 and user_id = $2",
+        // Otherwise old keys would work again when the person gets access once more.
+        "delete from api_tokens where design_id = $1 and user_id = $2",
+    ] {
+        sqlx::query(statement)
+            .bind(id)
+            .bind(user_id)
+            .execute(&mut *transaction)
+            .await?;
+    }
+    transaction.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

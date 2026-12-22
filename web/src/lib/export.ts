@@ -65,11 +65,18 @@ function ownRules({ rules = [] }: Design): ExportFile[] {
 
 const page = (...blocks: (string | false | undefined)[]) => `${blocks.filter(Boolean).join('\n\n')}\n`;
 const lines = (items: string[]) => items.join('\n');
-const list = (items: string[]) => lines(items.map((item) => `- ${item}`));
+/** Further lines are indented, so that lists and code in an item stay part of it. */
+const item = (text: string) => `- ${text.replace(/\n(?=.)/g, '\n  ')}`;
+const list = (items: string[]) => lines(items.map(item));
 /** "a, b und c" */
 const and = (items: string[]) =>
   items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} und ${items.at(-1)}`;
-const sentence = (text: string) => (/[.!?:]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
+const FENCE = '```';
+const sentence = (text: string) =>
+  /[.!?:]$/.test(text.trim()) || text.trim().endsWith(FENCE) ? text.trim() : `${text.trim()}.`;
+/** Joins short entries in one line. Entries that are sentences or contain commas get a line each. */
+const enumeration = (items: string[]) =>
+  items.some((item) => /,|[.!?](\s|$)/.test(item)) ? `\n${list(items)}` : ` ${sentence(items.join(', '))}`;
 /** One line that does not break out of a table. */
 const cell = (text: string) => text.trim().replace(/\s*\n\s*/g, ' ').replaceAll('|', '\\|');
 const code = (text: string) => (text ? `\`${cell(text)}\`` : '');
@@ -113,8 +120,8 @@ function overview(design: Design): string {
   const facts = [
     `**Ziel:** ${sentence(project.goal)}`,
     project.audience && `**Für wen:** ${sentence(project.audience)}`,
-    project.nonGoals.length > 0 && `**Nicht enthalten:** ${sentence(project.nonGoals.join(', '))}`,
-    project.stack.length > 0 && `**Stack:** ${sentence(project.stack.join(', '))}`,
+    project.nonGoals.length > 0 && `**Nicht enthalten:**${enumeration(project.nonGoals)}`,
+    project.stack.length > 0 && `**Stack:**${enumeration(project.stack)}`,
     project.repository &&
       `**Bestehender Code:** ${project.repository.url}, Stand \`${project.repository.commit.slice(0, 12)}\`.`,
   ];
@@ -141,7 +148,7 @@ function overview(design: Design): string {
         ),
       )}`,
     open.length > 0 &&
-      `## Offene Fragen\n\nFrage nach, wenn eine Aufgabe davon abhängt.\n\n${list(open.map(({ id, question }) => `**${id}** ${question}`))}`,
+      `## Offene Fragen\n\nSteht bei einer Frage eine Annahme, gilt sie bis zu einer Antwort. Sonst frage nach, wenn eine Aufgabe davon abhängt.\n\n${list(open.map(({ id, question }) => `**${id}** ${question}`))}`,
   );
 }
 
@@ -232,7 +239,11 @@ function joined(relations: Pick<Relation, 'from' | 'to' | 'kind' | 'label'>[]) {
     entry.labels.add(label || RELATION_NAMES[kind]);
     labels.set(key, entry);
   }
-  return [...labels.values()].map(({ from, to, labels }) => ({ from, to, label: and([...labels]) }));
+  return [...labels.values()].map(({ from, to, labels }) => {
+    const texts = [...labels];
+    // "a und b, nur bei c" would say that c holds for both.
+    return { from, to, label: texts.some((text) => text.includes(',')) ? texts.join(' / ') : and(texts) };
+  });
 }
 
 const SHAPES: Partial<Record<ElementKind, [string, string]>> = {
@@ -323,7 +334,11 @@ function decisions(design: Design): string {
 function subject(design: Design, task: Task) {
   const { elements } = indexOf(design);
   const built = task.builds.flatMap((id) => elements.get(id) ?? []);
-  const inside = design.elements.filter(({ parent, kind }) => kind === 'module' && parent && task.builds.includes(parent));
+  // A module that has a task of its own belongs there.
+  const planned = new Set(design.tasks.flatMap(({ builds }) => builds));
+  const inside = design.elements.filter(
+    ({ id, parent, kind }) => kind === 'module' && parent && task.builds.includes(parent) && !planned.has(id),
+  );
   const touched = new Set(
     [...built, ...inside].flatMap(({ id, operations, fields }) => [
       id,
@@ -455,7 +470,9 @@ function prompt(design: Design, task: Task, complete = false): string {
     .filter(({ text }) => text.trim())
     .map(({ text, source }) => {
       const origin = source.replace(/^project\.stack$/, 'Stack').replace(/^project\..*$/, 'Projekt');
-      return origin ? `${text.trim().replace(/\.$/, '')} (${origin}).` : sentence(text);
+      if (!origin) return sentence(text);
+      const ending = text.trim().endsWith(FENCE) ? `\n(${origin})` : ` (${origin}).`;
+      return text.trim().replace(/\.$/, '') + ending;
     });
 
   return page(
@@ -488,7 +505,7 @@ function prompt(design: Design, task: Task, complete = false): string {
     ]) || 'Keine weiteren.'}`,
     task.outOfScope.trim() && `## Nicht Teil dieser Aufgabe\n\n${sentence(task.outOfScope)}`,
     criteria.length > 0 &&
-      `## Fertig, wenn\n\nPrüfe jeden Punkt mit einem Test, der die ID im Namen trägt, zum Beispiel \`${criteria[0]!.id}\` oder, wo das nicht geht, \`${criteria[0]!.id.toLowerCase().replace(/\W/g, '_')}\`. Wo kein automatischer Test möglich ist, beschreibe, wie du ihn geprüft hast.\n\n${lines(criteria.map(({ id, text }) => `- [ ] **${id}** ${text}`))}`,
+      `## Fertig, wenn\n\nPrüfe jeden Punkt mit einem Test, der die ID im Namen trägt, zum Beispiel \`${criteria[0]!.id}\` oder, wo das nicht geht, \`${criteria[0]!.id.toLowerCase().replace(/\W/g, '_')}\`. Wo kein automatischer Test möglich ist, beschreibe, wie du ihn geprüft hast.\n\n${list(criteria.map(({ id, text }) => `[ ] **${id}** ${text}`))}`,
     `## Nachweis\n\n${sentence(task.verify)}`,
   );
 }

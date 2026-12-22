@@ -101,6 +101,23 @@ test('text cannot break tables, diagrams or file names', () => {
   expect(slug('../Über: Größe & Maß?')).toBe('ueber-groesse-mass');
 });
 
+test('texts with several lines stay in their list and code blocks end', () => {
+  const design = structuredClone(example);
+  design.project.nonGoals = ['Konten. Alles ist öffentlich', 'Tags'];
+  design.tasks[0]!.constraints = [{ text: 'Beispiel:\n```\na\n```', source: 'EL-3' }];
+  const task = contentOf(design, 'prompts/01-links-speichern-und-auflisten.md');
+  expect(task).toContain('- Beispiel:\n  ```\n  a\n  ```\n  (EL-3)\n');
+  expect(contentOf(design, 'docs/entwurf.md')).toContain('**Nicht enthalten:**\n  - Konten. Alles ist öffentlich\n  - Tags\n');
+});
+
+test('a module with a task of its own does not belong to the task of its part', () => {
+  let [design, id] = model.addElement(example, 'module', 'EL-3');
+  design = model.updateElement(design, id, { name: 'Suche' });
+  design = model.updateTask(design, 'TASK-2', { builds: [...design.tasks[1]!.builds, id] });
+  expect(releaseTasks(design)[0]!.text).not.toContain(`### ${id}`);
+  expect(releaseTasks(design)[1]!.text).toContain(`### ${id}`);
+});
+
 test('own rules go out unchanged and cannot leave their folder', () => {
   const rules = ['clean-code.md', 'Clean-Code.md', '../../entwurf.md'].map((file, index) => ({
     id: `RULE-${index + 1}`,

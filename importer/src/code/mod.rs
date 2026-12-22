@@ -15,7 +15,7 @@ mod sql;
 use crate::design::{Cardinality, Field};
 use crate::manifest::{Eco, FoundEntity, FoundOperation, Inventory, Kind, Reference};
 use crate::source::Repo;
-use crate::text::{Masked, Syntax, re};
+use crate::text::{Masked, Syntax, is_too_nested, re};
 use std::collections::BTreeMap;
 
 /// Eine Quelldatei eines Bausteins.
@@ -35,6 +35,12 @@ pub fn scan(repo: &Repo, inventory: &mut Inventory, warnings: &mut Vec<String>) 
         };
         if let Some(owner) = inventory.owner(path, eco) {
             let text = Masked::new(text, syntax);
+            if is_too_nested(&text.skeleton) {
+                warnings.push(format!(
+                    "`{path}` ist zu tief verschachtelt und wurde übersprungen."
+                ));
+                continue;
+            }
             files.entry(owner).or_default().push(File { path, text });
         }
     }

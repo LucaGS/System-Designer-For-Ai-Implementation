@@ -31,4 +31,4 @@ Das Token gehört dem Betreiber der App. Deshalb nutzen es nur Importe von Admin
 
 ## KI und Schlüssel
 
-Wer einen Entwurf bearbeiten darf, darf dafür auch die KI im Editor benutzen, begrenzt durch `AI_DAILY_LIMIT` je Konto. Mit einem Schlüssel aus „Mein Konto“ arbeiten Programme mit den Rechten dieses Kontos. Mehr dazu in [KI und MCP](ki-und-mcp.md).
+Wer einen Entwurf bearbeiten darf, darf dafür auch die KI im Editor benutzen, begrenzt durch `AI_DAILY_LIMIT` je Konto. Mit einem Schlüssel aus „Mein Konto“ arbeiten Programme mit den Rechten dieses Kontos. Endet der Zugriff auf einen Entwurf, verfallen die Schlüssel, die nur für ihn galten. Mehr dazu in [KI und MCP](ki-und-mcp.md).
