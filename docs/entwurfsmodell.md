@@ -14,6 +14,7 @@ Ein Entwurf ist ein JSON-Dokument. Das Diagramm ist eine Ansicht darauf, die `.m
 | `questions` | Was ist noch offen, und was wurde geantwortet? | `Q-1` |
 | `tasks` | In welchen Schritten setzt Claude es um? | `TASK-1` |
 | `views` | Wo liegt welcher Baustein im Diagramm? | `VIEW-1` |
+| `rules` | Welche eigenen Vorgaben gelten, etwa für Design oder Code-Stil? | `RULE-1` |
 
 Operationen und Felder haben eigene IDs, die den Baustein nennen, in dem sie entstanden sind: `OP-3.1` und `F-5.3`. Entscheidungen können damit auch ein einzelnes Feld betreffen.
 
