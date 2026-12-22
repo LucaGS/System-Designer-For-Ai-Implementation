@@ -1,20 +1,23 @@
 # Link-Sammlung
 
-Web-App, in der eine einzelne Person Links speichert, verschlagwortet und wiederfindet.
+Links an einem Ort speichern und in Sekunden wiederfinden.
 
-Der Entwurf steht in `docs/entwurf.md`, die Begründungen in `docs/entscheidungen.md`. IDs wie `REQ-1` oder `DEC-2` verweisen dorthin.
+Der Entwurf steht in `docs/entwurf.md`, die Begründungen in `docs/entscheidungen.md`. IDs wie `REQ-1` oder `TASK-1` verweisen dorthin oder auf die Aufgaben in `prompts/`.
 
 ## Befehle
 
-- Alles prüfen: `npm run check` (Typprüfung und Tests)
-- Eine Testdatei: `npx vitest run test/links.test.ts`
-- Starten: `npm run dev`, danach http://localhost:3000
+- Alles prüfen (Typprüfung und Tests): `npm run check`
+- Eine Testdatei prüfen: `npx vitest run test/links.test.ts`
+- Starten, danach http://localhost:3000: `npm run dev`
 
-## Übergreifende Entscheidungen
+## Entscheidungen
 
-- SQLite ist Absicht, keine Übergangslösung (DEC-1).
-- Das Frontend hat keinen Build-Schritt und kein Framework (DEC-2).
-- Fehler der API haben immer die Form `{ "error": { "code": string, "message": string } }` (DEC-4).
+Das ist Absicht, auch wenn es anders ginge:
+
+- SQLite als Datenbank (DEC-1)
+- Frontend ohne Framework und Build-Schritt (DEC-2)
+- Eigene Suchspalte statt `LIKE` auf dem Titel (DEC-3)
+- Einheitliches Fehlerformat (DEC-4)
 
 ## Abweichungen
 

@@ -70,6 +70,8 @@ export interface Project {
   nonGoals: string[];
   stack: string[];
   language: string;
+  /** How the finished software is checked and started, for example "Alles prüfen": "npm run check". */
+  commands?: { name: string; command: string }[];
   /** The repository and state the design was imported from. */
   repository?: { url: string; commit: string };
 }
@@ -314,9 +316,9 @@ export function fieldUses(design: Design): Map<string, Operation[]> {
 }
 
 /**
- * Deletes elements, relations, operations and fields together with everything that points to them.
- * Modules go with the element they are part of. Data objects stay, because they describe the data
- * and not the place where it is stored.
+ * Deletes items of any kind together with everything that points to them. Modules go with the
+ * element they are part of. Data objects stay, because they describe the data and not the place
+ * where it is stored.
  */
 export function removeItems(design: Design, ids: Iterable<string>): Design {
   const gone = new Set(ids);
@@ -327,6 +329,9 @@ export function removeItems(design: Design, ids: Iterable<string>): Design {
   for (const element of design.elements) {
     if (!gone.has(element.id)) continue;
     for (const { id } of [...(element.operations ?? []), ...(element.fields ?? [])]) gone.add(id);
+  }
+  for (const { id, criteria } of design.requirements) {
+    if (gone.has(id)) for (const criterion of criteria) gone.add(criterion.id);
   }
   const kept = (id: string) => !gone.has(id);
   const { fields } = indexOf(design);
@@ -345,6 +350,7 @@ export function removeItems(design: Design, ids: Iterable<string>): Design {
     const next: Element = parent && !kept(parent) ? rest : element;
     const changed =
       next !== element ||
+      !element.satisfies.every(kept) ||
       element.fields?.some(({ id }) => !kept(id)) ||
       element.operations?.some(
         ({ id, inputs, outputs }) => !kept(id) || pointsToGone(inputs) || pointsToGone(outputs),
@@ -352,6 +358,7 @@ export function removeItems(design: Design, ids: Iterable<string>): Design {
     if (!changed) return element;
     return {
       ...next,
+      satisfies: next.satisfies.filter(kept),
       ...(next.fields && { fields: next.fields.filter(({ id }) => kept(id)) }),
       ...(next.operations && {
         operations: next.operations
@@ -369,8 +376,25 @@ export function removeItems(design: Design, ids: Iterable<string>): Design {
     ...design,
     elements: design.elements.filter((element) => kept(element.id)).map(trim),
     relations: design.relations.filter(({ id, from, to }) => kept(id) && kept(from) && kept(to)),
-    decisions: design.decisions.map((item) => ({ ...item, affects: item.affects.filter(kept) })),
-    tasks: design.tasks.map((task) => ({ ...task, builds: task.builds.filter(kept) })),
+    requirements: design.requirements
+      .filter(({ id }) => kept(id))
+      .map((item) => ({ ...item, criteria: item.criteria.filter(({ id }) => kept(id)) })),
+    decisions: design.decisions
+      .filter(({ id }) => kept(id))
+      .map((item) => ({ ...item, affects: item.affects.filter(kept) })),
+    questions: design.questions
+      .filter(({ id }) => kept(id))
+      .map((item) => (item.resultsIn ? { ...item, resultsIn: item.resultsIn.filter(kept) } : item)),
+    tasks: design.tasks
+      .filter(({ id }) => kept(id))
+      .map((task) => ({
+        ...task,
+        dependsOn: task.dependsOn.filter(kept),
+        builds: task.builds.filter(kept),
+        criteria: task.criteria.filter(kept),
+        // The text of a constraint still holds when its source is gone.
+        constraints: task.constraints.map((item) => (kept(item.source) ? item : { ...item, source: '' })),
+      })),
     views: design.views
       .filter((view) => !view.scope || kept(view.scope))
       .map((view) => ({ ...view, nodes: view.nodes.filter((node) => kept(node.element)) })),
@@ -412,6 +436,80 @@ export function updateRelation(design: Design, id: string, patch: Partial<Omit<R
 
 export function updateProject(design: Design, patch: Partial<Project>): Design {
   return { ...design, project: { ...design.project, ...patch } };
+}
+
+export function addRequirement(design: Design, title = ''): [Design, string] {
+  const [id, counters] = nextId(design, 'REQ');
+  return [{ ...design, counters, requirements: [...design.requirements, { id, title, criteria: [] }] }, id];
+}
+
+export function updateRequirement(design: Design, id: string, patch: Partial<Omit<Requirement, 'id'>>): Design {
+  return { ...design, requirements: replace(design.requirements, id, (item) => ({ ...item, ...patch })) };
+}
+
+export function addCriterion(design: Design, requirementId: string, text = ''): [Design, string] {
+  const [id, counters] = nextId(design, `AC-${requirementId.slice(4)}`);
+  const requirements = replace(design.requirements, requirementId, (item) => ({
+    ...item,
+    criteria: [...item.criteria, { id, text }],
+  }));
+  return [{ ...design, counters, requirements }, id];
+}
+
+export function updateCriterion(design: Design, id: string, text: string): Design {
+  return {
+    ...design,
+    requirements: design.requirements.map((item) =>
+      item.criteria.some((criterion) => criterion.id === id)
+        ? { ...item, criteria: replace(item.criteria, id, (criterion) => ({ ...criterion, text })) }
+        : item,
+    ),
+  };
+}
+
+export function addDecision(design: Design): [Design, string] {
+  const [id, counters] = nextId(design, 'DEC');
+  const decision: Decision = { id, title: '', reason: '', alternatives: [], affects: [] };
+  return [{ ...design, counters, decisions: [...design.decisions, decision] }, id];
+}
+
+export function updateDecision(design: Design, id: string, patch: Partial<Omit<Decision, 'id'>>): Design {
+  return { ...design, decisions: replace(design.decisions, id, (item) => ({ ...item, ...patch })) };
+}
+
+export function addQuestion(design: Design, question = '', blocking = false): [Design, string] {
+  const [id, counters] = nextId(design, 'Q');
+  return [{ ...design, counters, questions: [...design.questions, { id, question, blocking }] }, id];
+}
+
+export function updateQuestion(design: Design, id: string, patch: Partial<Omit<Question, 'id'>>): Design {
+  return {
+    ...design,
+    questions: replace(design.questions, id, (old) => {
+      const { answer, ...rest } = { ...old, ...patch };
+      return { ...rest, ...(answer && { answer }) };
+    }),
+  };
+}
+
+export function addTask(design: Design): [Design, string] {
+  const [id, counters] = nextId(design, 'TASK');
+  const task: Task = {
+    id,
+    title: '',
+    goal: '',
+    dependsOn: [],
+    builds: [],
+    criteria: [],
+    constraints: [],
+    outOfScope: '',
+    verify: '',
+  };
+  return [{ ...design, counters, tasks: [...design.tasks, task] }, id];
+}
+
+export function updateTask(design: Design, id: string, patch: Partial<Omit<Task, 'id'>>): Design {
+  return { ...design, tasks: replace(design.tasks, id, (item) => ({ ...item, ...patch })) };
 }
 
 const rounded = (positions: Map<string, Position>) =>

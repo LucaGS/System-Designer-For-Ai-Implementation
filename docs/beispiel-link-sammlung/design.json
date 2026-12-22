@@ -32,7 +32,21 @@
       "better-sqlite3",
       "Vitest"
     ],
-    "language": "de"
+    "language": "de",
+    "commands": [
+      {
+        "name": "Alles prüfen (Typprüfung und Tests)",
+        "command": "npm run check"
+      },
+      {
+        "name": "Eine Testdatei prüfen",
+        "command": "npx vitest run test/links.test.ts"
+      },
+      {
+        "name": "Starten, danach http://localhost:3000",
+        "command": "npm run dev"
+      }
+    ]
   },
   "requirements": [
     {

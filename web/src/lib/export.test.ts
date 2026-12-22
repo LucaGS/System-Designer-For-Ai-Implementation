@@ -1,0 +1,95 @@
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { expect, test } from 'vitest';
+import { checkDesign, inOrder } from './check';
+import { exportFiles, slug } from './export';
+import * as model from './model';
+import type { Design } from './model';
+
+const folder = new URL('../../../docs/beispiel-link-sammlung/', import.meta.url);
+const example: Design = JSON.parse(readFileSync(new URL('design.json', folder), 'utf8'));
+const texts = (design: Design, severity: 'error' | 'warning') =>
+  checkDesign(design).filter((finding) => finding.severity === severity).map(({ text }) => text);
+const contentOf = (design: Design, path: string) => exportFiles(design).find((file) => file.path === path)!.content;
+
+// `UPDATE_EXPORT=1 npx vitest run export` writes the example again after a change of the format.
+test('the example in the docs is what the export creates', () => {
+  const target = new URL('export/', folder);
+  const files = exportFiles(example);
+  if (process.env.UPDATE_EXPORT) {
+    rmSync(target, { recursive: true, force: true });
+    for (const { path, content } of files) {
+      const url = new URL(path, target);
+      mkdirSync(dirname(url.pathname), { recursive: true });
+      writeFileSync(url, content);
+    }
+  }
+  const existing = readdirSync(target, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
+  expect(existing).toHaveLength(files.length);
+  for (const { path, content } of files) expect(readFileSync(new URL(path, target), 'utf8'), path).toBe(content);
+});
+
+test('the example can be exported without findings', () => {
+  expect(checkDesign(example)).toEqual([]);
+});
+
+test('every rule finds what it is for', () => {
+  const change = (edit: (design: Design) => void) => {
+    const design = structuredClone(example);
+    edit(design);
+    return texts(design, 'error').join('\n');
+  };
+  expect(change((d) => (d.elements[1]!.id = 'EL-1'))).toContain('EL-1 ist doppelt vergeben');
+  expect(change((d) => (d.elements[1]!.satisfies = ['REQ-9']))).toContain('EL-2 verweist auf REQ-9');
+  expect(change((d) => (d.requirements[0]!.criteria = []))).toContain('REQ-1 hat kein Kriterium');
+  expect(change((d) => (d.tasks[0]!.criteria = ['AC-1.1']))).toContain('AC-1.2 wird von keiner Aufgabe');
+  expect(change((d) => (d.tasks[2]!.builds = []))).toContain('Weboberfläche');
+  expect(change((d) => (d.tasks[0]!.dependsOn = ['TASK-3']))).toContain('im Kreis');
+  expect(change((d) => delete d.questions[0]!.answer)).toContain('Q-1 ist offen');
+  expect(change((d) => (d.decisions[0]!.reason = ' '))).toContain('DEC-1 hat keine Begründung');
+  expect(change((d) => (d.tasks = []))).toContain('noch keine Aufgabe');
+});
+
+test('warnings do not block', () => {
+  const design = structuredClone(example);
+  design.elements[1]!.satisfies = [];
+  design.decisions[0]!.alternatives = [];
+  design.questions[0] = { id: 'Q-1', question: 'Und?', blocking: false };
+  expect(texts(design, 'error')).toEqual([]);
+  expect(texts(design, 'warning')).toHaveLength(3);
+});
+
+test('imported parts need no task, and an existing CLAUDE.md is left alone', () => {
+  const design = structuredClone(example);
+  design.project.repository = { url: 'https://github.com/octo/demo', commit: 'a'.repeat(40) };
+  design.elements[1]!.origin = { files: ['web/index.html'] };
+  design.tasks[2]!.builds = [];
+  expect(texts(design, 'error')).toEqual([]);
+  expect(exportFiles(design)[0]!.path).toBe('.claude/rules/entwurf.md');
+
+  design.tasks[2]!.builds = ['EL-2'];
+  const task = contentOf(design, 'prompts/03-weboberflaeche-bauen.md');
+  expect(task).toContain('Diese Aufgabe erweitert EL-2 Weboberfläche');
+  expect(task).toContain('Im Code gibt es schon EL-2');
+});
+
+test('modules belong to the task of their service', () => {
+  let [design, id] = model.addElement(example, 'module', 'EL-3');
+  design = model.updateElement(design, id, { name: 'Suche' });
+  expect(checkDesign(design)).toEqual([]);
+  expect(contentOf(design, 'prompts/01-links-speichern-und-auflisten.md')).toContain(`EL-5, ${id}, EL-2`);
+});
+
+test('tasks are ordered by what they depend on', () => {
+  const design = { ...example, tasks: example.tasks.toReversed() };
+  expect(inOrder(design)).toEqual({ ordered: ['TASK-1', 'TASK-2', 'TASK-3'], waiting: [] });
+});
+
+test('text cannot break tables, diagrams or file names', () => {
+  let design = model.updateField(example, 'F-6.1', { rule: 'a | b\nc', type: "enum('a', 'b')" });
+  design = model.updateElement(design, 'EL-2', { name: 'Die "Seite"' });
+  const text = contentOf(design, 'docs/entwurf.md');
+  expect(text).toContain('| a \\| b c |');
+  expect(text).toContain('EL-2["Die #quot;Seite#quot;"]');
+  expect(slug('../Über: Größe & Maß?')).toBe('ueber-groesse-mass');
+});

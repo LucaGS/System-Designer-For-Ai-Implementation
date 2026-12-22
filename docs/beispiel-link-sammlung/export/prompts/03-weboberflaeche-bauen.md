@@ -19,6 +19,8 @@ Alle Funktionen der API sind auf einer Seite im Browser bedienbar.
 
 ## Vorgaben
 
+- Diese Aufgabe baut EL-2 Weboberfläche. Namen, Ein- und Ausgaben, Felder und Regeln stehen im Entwurf. Schränkt ein Punkt unten sie für diese Aufgabe ein, gilt der Punkt.
+- Von EL-3 API-Server zählt hier nur die Schnittstelle.
 - Der API-Server liefert die Seite unter `/` aus, ohne Framework und Build-Schritt (DEC-2).
 - Die Seite enthält ein Formular für URL, Titel und Tags (mit Komma getrennt), ein Suchfeld, eine Tag-Auswahl und die Liste (EL-2).
 - Titel, URLs und Tags werden als Text eingefügt, nie als HTML (EL-2).
@@ -31,11 +33,10 @@ Alle Funktionen der API sind auf einer Seite im Browser bedienbar.
 
 ## Fertig, wenn
 
-Prüfe diese Punkte im laufenden Browser.
+Prüfe jeden Punkt mit einem Test, der die ID im Namen trägt. Wo kein automatischer Test möglich ist, beschreibe, wie du ihn geprüft hast.
 
-- [ ] **AC-4.1** Ein neuer Link erscheint sofort oben, sein Tag in der Auswahl, und Suche und Filter ändern die Liste, jeweils ohne Neuladen.
-- [ ] **AC-4.2** Beim Speichern einer vorhandenen URL steht die Meldung der API am Formular, und die Eingaben sind noch da.
-- [ ] Ein Link mit dem Titel `<img src=x onerror=alert(1)>` erscheint als Text (EL-2).
+- [ ] **AC-4.1** Speichern, Filtern und Suchen funktionieren im Browser, ohne dass die Seite neu lädt.
+- [ ] **AC-4.2** Fehlermeldungen der API stehen sichtbar am Formular, und die Eingaben bleiben erhalten.
 
 ## Nachweis
 
