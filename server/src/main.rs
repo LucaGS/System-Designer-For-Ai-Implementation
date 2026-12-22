@@ -40,7 +40,9 @@ async fn main() -> anyhow::Result<()> {
     wait_for_database(&pool).await?;
     sqlx::migrate!().run(&pool).await?;
 
-    let app = router(AppState::new(pool, &password, secure_cookies), &web_dir);
+    let state = AppState::new(pool, &password, secure_cookies)
+        .with_github_token(env::var("GITHUB_TOKEN").ok());
+    let app = router(state, &web_dir);
     let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).await?;
     tracing::info!("listening on port {port}");
     axum::serve(listener, app)

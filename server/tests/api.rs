@@ -184,3 +184,20 @@ async fn designs_of_other_users_stay_hidden(pool: PgPool) {
         assert_eq!(status, StatusCode::NOT_FOUND, "{method}");
     }
 }
+
+#[sqlx::test]
+async fn only_github_addresses_can_be_imported(pool: PgPool) {
+    let url = json!({ "url": "https://gitlab.com/octo/demo" });
+    let mut client = Client::anonymous(pool);
+    let (status, _) = client
+        .send("POST", "/api/designs/import", Some(url.clone()))
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    client.login(PASSWORD).await;
+    let (status, error) = client.send("POST", "/api/designs/import", Some(url)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error["error"]["code"], "import_failed");
+    let (_, list) = client.send("GET", "/api/designs", None).await;
+    assert_eq!(list, json!([]));
+}
