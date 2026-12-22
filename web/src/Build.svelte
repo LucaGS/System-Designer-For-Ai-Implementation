@@ -1,22 +1,23 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, type BuildState, type BuildTask } from './lib/api';
+  import { api, type BuildTask, type Criterion } from './lib/api';
+  import type { BuildStore } from './lib/build.svelte';
   import { checkDesign } from './lib/check';
   import { releaseTasks } from './lib/export';
   import { addQuestion, updateQuestion } from './lib/model';
+  import { isDone, proofOf } from './lib/progress';
   import type { DesignStore } from './lib/store.svelte';
 
-  let { store, onopen }: { store: DesignStore; onopen: (id: string) => void } = $props();
+  let { store, build: progress, onopen }: { store: DesignStore; build: BuildStore; onopen: (id: string) => void } = $props();
 
-  const POLL_MS = 5000;
-
-  let build = $state.raw<BuildState>();
   let error = $state('');
   let working = $state(false);
   let command = $state('');
+  let secret = $state('');
   let copied = $state('');
   let answers = $state<Record<string, string>>({});
 
+  const build = $derived(progress.state);
   const design = $derived(store.design);
   const blocked = $derived(checkDesign(design).some(({ severity }) => severity === 'error'));
   const current = $derived(new Map(blocked ? [] : releaseTasks(design).map((task) => [task.id, task.fingerprint])));
@@ -30,10 +31,16 @@
       : tasks.filter(({ id, fingerprint }) => current.get(id) !== fingerprint).length +
           [...current.keys()].filter((id) => !tasks.some((task) => task.id === id)).length,
   );
-  const done = $derived(tasks.filter(({ status }) => status === 'reported' || status === 'accepted').length);
+  const done = $derived(tasks.filter(isDone).length);
+  const failing = $derived(tasks.filter((task) => task.criteria.some((criterion) => proofOf(criterion) === 'failed')).length);
 
-  type Look = 'plain' | 'call' | 'done';
+  type Look = 'plain' | 'call' | 'done' | 'failed';
   function describe(task: BuildTask): [string, Look] {
+    const proofs = task.criteria.map(proofOf);
+    if (isDone(task) && proofs.includes('failed')) return ['Tests schlagen fehl', 'failed'];
+    const tested = proofs.length > 0 && proofs.every((proof) => proof === 'passed');
+    if (task.status === 'reported' && tested) return ['Gemeldet, alle Tests grün. Wartet auf deine Abnahme', 'call'];
+    if (task.status === 'accepted' && tested) return ['Abgenommen, alle Tests grün', 'done'];
     if (task.status === 'accepted') return ['Abgenommen', 'done'];
     if (task.status === 'reported') return ['Gemeldet, wartet auf deine Abnahme', 'call'];
     if (task.questions.some(({ answer }) => answer === null)) return ['Wartet auf deine Antwort', 'call'];
@@ -43,8 +50,8 @@
   }
 
   /** Whether the design has changed since Claude Code did the task. */
-  const outdated = ({ id, status, builtFingerprint }: BuildTask) =>
-    (status === 'reported' || status === 'accepted') && current.has(id) && current.get(id) !== builtFingerprint;
+  const outdated = (task: BuildTask) =>
+    isDone(task) && current.has(task.id) && current.get(task.id) !== task.builtFingerprint;
 
   const time = (value: string) => new Date(value).toLocaleString('de', { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -53,7 +60,7 @@
     working = true;
     try {
       await action();
-      build = await api.build(store.id);
+      await progress.refresh();
     } catch (reason) {
       error = (reason as Error).message;
     }
@@ -93,15 +100,46 @@
     );
   }
 
-  onMount(() => {
-    void attempt(async () => {});
-    const timer = setInterval(async () => {
-      if (document.hidden || working) return;
-      const next = await api.build(store.id).catch(() => undefined);
-      if (next && !working) build = next;
-    }, POLL_MS);
-    return () => clearInterval(timer);
-  });
+  const createTestKey = () =>
+    attempt(async () => {
+      const name = `Tests ${design.project.name}`.slice(0, 40).trim();
+      const { token } = await api.createToken(name, store.id, 'test');
+      secret = `gh secret set SYSTEM_DESIGNER_KEY --body "${token}"`;
+    });
+
+  const setup = `Richte GitHub Actions so ein, dass bei jedem Push alle Tests laufen, und melde die Ergebnisse an den System Designer.
+
+1. Lass die Tests einen Bericht im Format JUnit-XML schreiben. Bei mehreren Testläufen entsteht für jeden eine Datei.
+2. Füge im selben Job nach den Tests diesen Schritt ein. Passe nur die Pfade der Berichte an und wiederhole die Zeile mit \`--form\` für jede Datei.
+3. Der Name jedes Tests muss die ID des Kriteriums enthalten, das er prüft, zum Beispiel \`AC-1.1\` oder \`ac_1_1\`. Ergänze sie, wo sie fehlt.
+
+Überspringe oder lösche dafür keinen Test. Das Secret SYSTEM_DESIGNER_KEY lege ich selbst an.
+
+\`\`\`yaml
+- name: Ergebnisse an den System Designer melden
+  if: \${{ !cancelled() && github.event_name == 'push' }}
+  env:
+    KEY: \${{ secrets.SYSTEM_DESIGNER_KEY }}
+  run: |
+    curl --fail-with-body --retry 3 "${location.origin}/api/test-report" \\
+      --header "Authorization: Bearer $KEY" \\
+      --form "report=@junit.xml" \\
+      --form-string "commit=$GITHUB_SHA" \\
+      --form-string "branch=$GITHUB_REF_NAME" \\
+      --form-string "repository=$GITHUB_REPOSITORY" \\
+      --form-string "run=$GITHUB_RUN_ID"
+\`\`\``;
+
+  const PROOFS = {
+    passed: 'Test bestanden',
+    failed: 'Test fehlgeschlagen',
+    skipped: 'Test übersprungen, das beweist nichts',
+    missing: 'Kein Test nennt dieses Kriterium',
+  };
+  const namesOf = ({ tests }: Criterion) =>
+    tests ? (tests.failed.length > 0 ? tests.failed : tests.passed.length > 0 ? tests.passed : tests.skipped).join('\n') : '';
+
+  onMount(() => attempt(async () => {}));
 </script>
 
 <div class="build">
@@ -116,6 +154,19 @@
       <p>
         {done} von {tasks.length} Aufgaben umgesetzt. Freigegeben am {time(released.at)} von {released.by}.
       </p>
+      {#if build?.tests}
+        <p class={{ failed: failing > 0 }}>
+          {failing === 0
+            ? 'Kein Test zu einem Kriterium schlägt fehl.'
+            : failing === 1
+              ? 'Bei einer Aufgabe schlagen Tests fehl.'
+              : `Bei ${failing} Aufgaben schlagen Tests fehl.`}
+          Letzter Testlauf am {time(build.tests.at)}{build.tests.branch ? ` auf ${build.tests.branch}` : ''}{build.tests.commit
+            ? `, Commit ${build.tests.commit.slice(0, 7)}`
+            : ''}.
+          {#if build.tests.url}<a href={build.tests.url} target="_blank" rel="noreferrer">Auf GitHub ansehen</a>{/if}
+        </p>
+      {/if}
     {/if}
     {#if blocked}
       <p>
@@ -162,6 +213,34 @@
         <li>Starte Claude Code und schreibe: <code>Setze die nächste Aufgabe um.</code></li>
       </ol>
     </details>
+    <details>
+      <summary>Tests aus GitHub verbinden</summary>
+      <p class="note">
+        Dann zeigen die Tests, ob die Kriterien erfüllt sind, und nicht nur die Aussage von Claude Code. Dein Projekt muss
+        dafür auf GitHub liegen.
+      </p>
+      <ol>
+        <li>
+          Lege den Schlüssel in GitHub ab. Führe den Befehl selbst im Ordner deines Projekts aus, damit Claude Code ihn nicht
+          kennt.
+          {#if secret}
+            <code class="command">{secret}</code>
+            <button class="button" onclick={() => copy(secret)}>{copied === secret ? 'Kopiert' : 'Befehl kopieren'}</button>
+            <p class="note">Der Schlüssel wird nur jetzt angezeigt. Er kann nur Testergebnisse für diesen Entwurf melden.</p>
+          {:else}
+            <button class="button" disabled={working} onclick={createTestKey}>Befehl mit Schlüssel erstellen</button>
+          {/if}
+        </li>
+        <li>
+          Gib Claude Code diesen Auftrag.
+          <button class="button" onclick={() => copy(setup)}>{copied === setup ? 'Kopiert' : 'Auftrag kopieren'}</button>
+          <details class="preview">
+            <summary>Auftrag ansehen</summary>
+            <pre>{setup}</pre>
+          </details>
+        </li>
+      </ol>
+    </details>
   {/if}
 
   {#if tasks.length > 0}
@@ -191,13 +270,26 @@
           {/each}
           {#if task.summary && task.status !== 'working'}
             <p class="text">{task.summary}</p>
-            <details>
+          {/if}
+          {#if build?.tests || (task.summary && task.status !== 'working')}
+            <details open={task.criteria.some((criterion) => proofOf(criterion) === 'failed')}>
               <summary>Nachweise{task.commit ? ` zu Commit ${task.commit.slice(0, 7)}` : ''}</summary>
-              <p class="note">So hat Claude Code sie gemeldet. Unabhängig geprüft sind sie nicht.</p>
+              {#if !build?.tests}
+                <p class="note">So hat Claude Code sie gemeldet. Unabhängig geprüft sind sie nicht.</p>
+              {/if}
               <dl>
-                {#each task.criteria as { id, text, evidence } (id)}
-                  <dt>{id} {text}</dt>
-                  <dd class="text">{evidence ?? 'Kein Nachweis'}</dd>
+                {#each task.criteria as criterion (criterion.id)}
+                  <dt>{criterion.id} {criterion.text}</dt>
+                  {#if build?.tests}
+                    <dd class={['proof', proofOf(criterion)]} title={namesOf(criterion)}>
+                      {PROOFS[proofOf(criterion)]}{proofOf(criterion) === 'failed' ? `: ${criterion.tests?.failed.join(', ')}` : ''}
+                    </dd>
+                  {/if}
+                  {#if task.status !== 'working' && (criterion.evidence || !build?.tests)}
+                    <dd class="text">
+                      {build?.tests ? 'Claude Code: ' : ''}{criterion.evidence ?? 'Kein Nachweis'}
+                    </dd>
+                  {/if}
                 {/each}
               </dl>
             </details>
@@ -310,6 +402,39 @@
     font-weight: 600;
   }
 
+  .failed,
+  .status.failed {
+    font-weight: 600;
+    color: var(--bad);
+  }
+
+  .proof.passed {
+    color: var(--good);
+  }
+
+  .proof.passed::before {
+    content: '✓ ';
+  }
+
+  .proof.failed::before,
+  .status.failed::before {
+    content: '✗ ';
+  }
+
+  .preview {
+    margin-top: 0.5rem;
+  }
+
+  pre {
+    margin: 0.5rem 0 0;
+    padding: 0.75rem;
+    border-radius: 6px;
+    background: var(--paper);
+    font-size: 0.8125rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
   .status.done::before {
     content: '✓ ';
   }
@@ -353,12 +478,16 @@
     margin: 0.5rem 0 0;
   }
 
+  dd + dt {
+    margin-top: 0.75rem;
+  }
+
   dt {
     font-weight: 600;
   }
 
   dd {
-    margin: 0 0 0.75rem;
+    margin: 0 0 0.4rem;
   }
 
   .actions {

@@ -7,7 +7,7 @@
 1. **Entwurfsmodell und Ausgabeformat festlegen.** Ergebnis: dieses Verzeichnis und das Schema.
 2. **Diagramm-Editor bauen.** Elemente anlegen, verbinden, beschreiben und speichern, noch ohne KI. Dazu ein einfacher Passwortschutz und ein Test mit 1.000 Elementen, der zeigt, ob der Editor flüssig läuft.
 3. **KI und Export ergänzen.** Gemini baut am Entwurf, findet Lücken und stellt Rückfragen. Der Nutzer nimmt die Änderungen an oder lehnt sie ab. Danach erzeugt die App die `.md`-Dateien für Claude Code. Andere KI-Programme arbeiten über [MCP](ki-und-mcp.md) an denselben Entwürfen.
-4. **Umsetzung begleiten.** Claude Code [holt freigegebene Aufgaben aus der App](umsetzung.md), stellt Rückfragen und meldet Ergebnisse.
+4. **Umsetzung begleiten.** Claude Code [holt freigegebene Aufgaben aus der App](umsetzung.md), stellt Rückfragen und meldet Ergebnisse. Tests aus GitHub Actions zeigen, welche Kriterien erfüllt sind.
 
 Vor Schritt 3 bekommt der Editor vier [Ebenen](entwurfsmodell.md#ebenen), vom Gesamtbild bis zum einzelnen Datenfeld. KI und Export bauen darauf auf.
 

@@ -74,6 +74,22 @@ export interface AiRequest {
 
 export type BuildStatus = 'open' | 'working' | 'reported' | 'accepted';
 
+/** The names of the tests for a criterion, by their result. */
+export interface Tests {
+  passed: string[];
+  failed: string[];
+  skipped: string[];
+}
+
+export interface Criterion {
+  id: string;
+  text: string;
+  /** What Claude Code says. */
+  evidence: string | null;
+  /** What the latest test run says. */
+  tests: Tests | null;
+}
+
 /** A released task and how far Claude Code is with it. */
 export interface BuildTask {
   id: string;
@@ -88,17 +104,19 @@ export interface BuildTask {
   summary: string | null;
   commit: string | null;
   updatedAt: string | null;
-  criteria: { id: string; text: string; evidence: string | null }[];
+  criteria: Criterion[];
   questions: { id: string; question: string; answer: string | null }[];
 }
 
 export interface BuildState {
   released: { version: number; at: string; by: string; own: boolean } | null;
+  /** The latest test run. */
+  tests: { commit: string | null; branch: string | null; url: string | null; at: string } | null;
   tasks: BuildTask[];
 }
 
-/** What a key is for: changing designs or fetching the tasks of one. */
-export type Purpose = 'design' | 'build';
+/** What a key is for: changing designs, fetching the tasks of one or sending its test reports. */
+export type Purpose = 'design' | 'build' | 'test';
 
 /** A key for the MCP server. */
 export interface Token {

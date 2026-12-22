@@ -484,7 +484,7 @@ function prompt(design: Design, task: Task): string {
     ]) || 'Keine weiteren.'}`,
     task.outOfScope.trim() && `## Nicht Teil dieser Aufgabe\n\n${sentence(task.outOfScope)}`,
     criteria.length > 0 &&
-      `## Fertig, wenn\n\nPrüfe jeden Punkt mit einem Test, der die ID im Namen trägt. Wo kein automatischer Test möglich ist, beschreibe, wie du ihn geprüft hast.\n\n${lines(criteria.map(({ id, text }) => `- [ ] **${id}** ${text}`))}`,
+      `## Fertig, wenn\n\nPrüfe jeden Punkt mit einem Test, der die ID im Namen trägt, zum Beispiel \`AC-1.1\` oder, wo das nicht geht, \`ac_1_1\`. Wo kein automatischer Test möglich ist, beschreibe, wie du ihn geprüft hast.\n\n${lines(criteria.map(({ id, text }) => `- [ ] **${id}** ${text}`))}`,
     `## Nachweis\n\n${sentence(task.verify)}`,
   );
 }

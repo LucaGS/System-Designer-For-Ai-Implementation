@@ -33,6 +33,8 @@ pub enum Purpose {
     Design,
     /// Fetches the tasks of one design and reports on them.
     Build,
+    /// Sends the test reports of one design.
+    Test,
 }
 
 #[derive(Serialize, FromRow)]
@@ -97,10 +99,10 @@ pub async fn create(
         (Purpose::Design, Some(id)) => {
             sharing::require(&state, &user, id, Access::Viewer).await?;
         }
-        (Purpose::Build, Some(id)) => {
+        (Purpose::Build | Purpose::Test, Some(id)) => {
             sharing::require(&state, &user, id, Access::Editor).await?;
         }
-        (Purpose::Build, None) => return Err(ApiError::NotFound),
+        (Purpose::Build | Purpose::Test, None) => return Err(ApiError::NotFound),
     }
     let token = format!("{PREFIX}{}", random_token());
     sqlx::query(

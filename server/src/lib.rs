@@ -7,6 +7,7 @@ mod error;
 mod gemini;
 mod mcp;
 mod password;
+mod reports;
 mod sharing;
 mod tokens;
 mod users;
@@ -148,6 +149,15 @@ pub fn router(state: AppState, web_dir: &Path) -> Router {
         )
         .route("/public/{token}", get(sharing::read_public))
         .merge(protected)
+        .route(
+            "/test-report",
+            post(reports::receive)
+                .layer(DefaultBodyLimit::max(MAX_DOCUMENT_BYTES))
+                .layer(middleware::from_fn_with_state(
+                    (state.clone(), Purpose::Test),
+                    tokens::require_token,
+                )),
+        )
         .fallback(|| async { ApiError::NotFound })
         .layer(cache_control("no-store"));
 

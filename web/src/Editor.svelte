@@ -1,8 +1,9 @@
 <script lang="ts">
   import { SvelteFlowProvider } from '@xyflow/svelte';
-  import { onDestroy, onMount, tick } from 'svelte';
+  import { onDestroy, onMount, setContext, tick } from 'svelte';
   import type { StoredDesign } from './lib/api';
   import { Assistant } from './lib/assist.svelte';
+  import { BuildStore } from './lib/build.svelte';
   import {
     CONTEXT,
     LEVELS,
@@ -24,6 +25,7 @@
     updateElement,
     type Element,
   } from './lib/model';
+  import { marksOf } from './lib/progress';
   import { DesignStore, type SaveState } from './lib/store.svelte';
   import AssistPanel from './AssistPanel.svelte';
   import Build from './Build.svelte';
@@ -64,6 +66,9 @@
   // svelte-ignore state_referenced_locally
   const mayShare = stored.access === 'owner' || stored.access === 'manager';
   const assistant = new Assistant(store);
+  const build = new BuildStore(store.id);
+  const marks = $derived(marksOf(store.design, build.state?.tasks ?? []));
+  setContext('marks', () => marks);
   let asking = $state(false);
   let sharing = $state(false);
   let showingRules = $state(false);
@@ -218,7 +223,11 @@
   }
 
   // Visitors with a public link have no account with which to look for changes.
-  onMount(() => (onclose ? store.watch() : undefined));
+  onMount(() => {
+    if (!onclose) return;
+    const stops = [store.watch(), build.watch()];
+    return () => stops.forEach((stop) => stop());
+  });
 
   onDestroy(() => {
     assistant.stop();
@@ -363,7 +372,7 @@
     {:else if section === 'EXPORT'}
       <Export {design} onopen={reveal} />
     {:else if section === 'BUILD'}
-      <Build {store} onopen={reveal} />
+      <Build {store} {build} onopen={reveal} />
     {:else if detail}
       {#key place}<Detail {store} {place} onopen={go} />{/key}
     {:else}

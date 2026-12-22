@@ -23,6 +23,8 @@ pub enum ApiError {
     InvalidDocument(String),
     /// The design still misses something. The text says where to look.
     NotReleasable(String),
+    /// A test report that cannot be read.
+    InvalidReport(String),
     Import(importer::github::Error),
     /// The server has no API key.
     AiMissing,
@@ -123,6 +125,9 @@ impl ApiError {
             ),
             Self::NotReleasable(message) => {
                 (StatusCode::UNPROCESSABLE_ENTITY, "not_releasable", message)
+            }
+            Self::InvalidReport(message) => {
+                (StatusCode::UNPROCESSABLE_ENTITY, "invalid_report", message)
             }
             Self::Import(error) => {
                 use importer::github::Error;

@@ -32,7 +32,7 @@ Tags und Suche (TASK-2) sowie die Weboberfläche (TASK-3).
 
 ## Fertig, wenn
 
-Prüfe jeden Punkt mit einem Test, der die ID im Namen trägt. Wo kein automatischer Test möglich ist, beschreibe, wie du ihn geprüft hast.
+Prüfe jeden Punkt mit einem Test, der die ID im Namen trägt, zum Beispiel `AC-1.1` oder, wo das nicht geht, `ac_1_1`. Wo kein automatischer Test möglich ist, beschreibe, wie du ihn geprüft hast.
 
 - [ ] **AC-1.1** Ein Link mit gültiger http- oder https-URL und Titel wird gespeichert und steht danach oben in der Liste.
 - [ ] **AC-1.2** `ftp://example.com`, `kein-link` und ein Titel aus Leerzeichen ergeben jeweils `400 invalid_input`, und es wird nichts gespeichert.
