@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "counters": {
     "REQ": 4,
     "EL": 6,
@@ -11,7 +11,10 @@
     "AC-1": 3,
     "AC-2": 2,
     "AC-3": 2,
-    "AC-4": 2
+    "AC-4": 2,
+    "OP-3": 3,
+    "F-5": 5,
+    "F-6": 1
   },
   "project": {
     "name": "Link-Sammlung",
@@ -122,22 +125,103 @@
       ],
       "operations": [
         {
+          "id": "OP-3.1",
           "name": "POST /api/links",
           "input": "{ url, title, tags?: string[] }",
+          "inputs": [
+            {
+              "name": "url",
+              "field": "F-5.2"
+            },
+            {
+              "name": "title",
+              "field": "F-5.3"
+            },
+            {
+              "name": "tags",
+              "field": "F-5.4",
+              "optional": true
+            }
+          ],
           "output": "201 mit Link",
+          "outputs": [
+            {
+              "name": "id",
+              "field": "F-5.1"
+            },
+            {
+              "name": "url",
+              "field": "F-5.2"
+            },
+            {
+              "name": "title",
+              "field": "F-5.3"
+            },
+            {
+              "name": "tags",
+              "field": "F-5.4"
+            },
+            {
+              "name": "createdAt",
+              "field": "F-5.5"
+            }
+          ],
           "errors": [
             "400 invalid_input",
             "409 duplicate_url"
           ]
         },
         {
+          "id": "OP-3.2",
           "name": "GET /api/links",
           "input": "Query tag?, q?",
-          "output": "200 mit Link[], neueste zuerst"
+          "inputs": [
+            {
+              "name": "tag",
+              "field": "F-6.1",
+              "optional": true
+            },
+            {
+              "name": "q",
+              "type": "string",
+              "rule": "Teilwort in Titel oder URL",
+              "optional": true
+            }
+          ],
+          "output": "200 mit Link[], neueste zuerst",
+          "outputs": [
+            {
+              "name": "id",
+              "field": "F-5.1"
+            },
+            {
+              "name": "url",
+              "field": "F-5.2"
+            },
+            {
+              "name": "title",
+              "field": "F-5.3"
+            },
+            {
+              "name": "tags",
+              "field": "F-5.4"
+            },
+            {
+              "name": "createdAt",
+              "field": "F-5.5"
+            }
+          ]
         },
         {
+          "id": "OP-3.3",
           "name": "GET /api/tags",
-          "output": "200 mit string[], alphabetisch"
+          "output": "200 mit string[], alphabetisch",
+          "outputs": [
+            {
+              "name": "name",
+              "field": "F-6.1"
+            }
+          ]
         }
       ]
     },
@@ -156,32 +240,38 @@
       "id": "EL-5",
       "kind": "entity",
       "name": "Link",
+      "parent": "EL-4",
       "description": "Ein gespeicherter Link.",
       "satisfies": [
         "REQ-1"
       ],
       "fields": [
         {
+          "id": "F-5.1",
           "name": "id",
           "type": "integer",
           "rule": "Primärschlüssel"
         },
         {
+          "id": "F-5.2",
           "name": "url",
           "type": "string",
           "rule": "normalisiert mit `new URL(url).href`, eindeutig"
         },
         {
+          "id": "F-5.3",
           "name": "title",
           "type": "string",
           "rule": "ohne Leerraum am Rand, 1 bis 200 Zeichen"
         },
         {
+          "id": "F-5.4",
           "name": "tags",
           "type": "string[]",
           "rule": "Namen der zugeordneten Tags, alphabetisch"
         },
         {
+          "id": "F-5.5",
           "name": "createdAt",
           "type": "string",
           "rule": "ISO 8601 in UTC"
@@ -192,12 +282,14 @@
       "id": "EL-6",
       "kind": "entity",
       "name": "Tag",
+      "parent": "EL-4",
       "description": "Ein Schlagwort, das mehrere Links teilen können.",
       "satisfies": [
         "REQ-2"
       ],
       "fields": [
         {
+          "id": "F-6.1",
           "name": "name",
           "type": "string",
           "rule": "ohne Leerraum am Rand, kleingeschrieben, 1 bis 40 Zeichen, eindeutig"
@@ -233,20 +325,6 @@
       "to": "EL-4",
       "kind": "writes",
       "label": "schreibt"
-    },
-    {
-      "id": "REL-5",
-      "from": "EL-4",
-      "to": "EL-5",
-      "kind": "stores",
-      "label": "speichert"
-    },
-    {
-      "id": "REL-6",
-      "from": "EL-4",
-      "to": "EL-6",
-      "kind": "stores",
-      "label": "speichert"
     },
     {
       "id": "REL-7",
@@ -452,13 +530,9 @@
   "views": [
     {
       "id": "VIEW-1",
-      "name": "Überblick",
+      "name": "",
+      "scope": "SYSTEM",
       "nodes": [
-        {
-          "element": "EL-1",
-          "x": 0,
-          "y": 0
-        },
         {
           "element": "EL-2",
           "x": 320,
@@ -478,7 +552,8 @@
     },
     {
       "id": "VIEW-2",
-      "name": "Datenmodell",
+      "name": "",
+      "scope": "EL-4",
       "nodes": [
         {
           "element": "EL-5",

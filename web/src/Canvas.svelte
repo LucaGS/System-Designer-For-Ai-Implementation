@@ -10,16 +10,19 @@
     type Connection,
     type NodeTypes,
   } from '@xyflow/svelte';
-  import { untrack } from 'svelte';
-  import ElementCard from './ElementCard.svelte';
-  import { toEdges, toNodes, type ElementNode, type RelationEdge } from './lib/flow';
+  import { setContext, untrack } from 'svelte';
+  import Card from './Card.svelte';
+  import Frame from './Frame.svelte';
+  import { toEdges, toNodes, type DiagramNode, type RelationEdge } from './lib/flow';
+  import { addableKinds, sceneAt } from './lib/levels';
   import {
-    ELEMENT_KINDS,
     addElement,
+    addOperation,
     addRelation,
-    moveElements,
+    arrangeScope,
+    placeInView,
     removeItems,
-    showInView,
+    type Design,
     type ElementKind,
     type Position,
   } from './lib/model';
@@ -27,62 +30,104 @@
 
   let {
     store,
-    viewId,
+    place,
+    onopen,
     selection = $bindable(),
-  }: { store: DesignStore; viewId: string; selection: string[] } = $props();
+  }: {
+    store: DesignStore;
+    place: string;
+    onopen: (id: string) => void;
+    /** Elements, operations and relations. A line that sums up relations selects all of them. */
+    selection: string[];
+  } = $props();
 
-  const nodeTypes: NodeTypes = { element: ElementCard };
-  const NEW_ELEMENT_OFFSET = 32;
+  setContext('open', (id: string) => onopen(id));
 
-  const flow = useSvelteFlow<ElementNode, RelationEdge>();
+  const nodeTypes: NodeTypes = { card: Card, frame: Frame };
+  const NEW_CARD = { width: 180, height: 80, gap: 24 };
+
+  const flow = useSvelteFlow<DiagramNode, RelationEdge>();
   let container: HTMLElement;
-  let nodes = $state.raw<ElementNode[]>([]);
+  let nodes = $state.raw<DiagramNode[]>([]);
   let edges = $state.raw<RelationEdge[]>([]);
+  let pulled = $state.raw<string[]>([]);
+
+  const isView = $derived(place.startsWith('VIEW-'));
+  const scene = $derived(sceneAt(store.design, place, pulled));
 
   // The design is the source of truth. The diagram only owns selection, sizes and a running drag.
   $effect.pre(() => {
-    const design = store.design;
-    const view = design.views.find((candidate) => candidate.id === viewId);
-    if (!view) return;
+    const current = scene;
     untrack(() => {
-      nodes = toNodes(design, view, nodes);
-      edges = toEdges(design, view, edges);
+      nodes = toNodes(current, nodes);
+      edges = toEdges(store.design, current, edges);
     });
   });
 
   export function select(id: string) {
     nodes = nodes.map((node) =>
-      node.selected === (node.id === id) ? node : { ...node, selected: node.id === id },
+      !!node.selected === (node.id === id) ? node : { ...node, selected: node.id === id },
     );
     edges = edges.map((edge) =>
-      edge.selected === (edge.id === id) ? edge : { ...edge, selected: edge.id === id },
+      !!edge.selected === (edge.id === id) ? edge : { ...edge, selected: edge.id === id },
     );
   }
 
-  export function add(kind: ElementKind, screenPosition?: Position) {
-    const [design, id] = addElement(store.design, viewId, kind, freePosition(screenPosition));
-    store.change(design);
+  export function add(kind: ElementKind | 'operation', screenPosition?: Position) {
+    const position = freePosition(screenPosition);
+    const [design, id] =
+      kind === 'operation'
+        ? addOperation(store.design, place)
+        : addElement(store.design, kind, isView ? undefined : place);
+    store.change(withPositions(design, new Map([[id, position]])));
     queueMicrotask(() => select(id));
   }
 
+  /** Adds an existing element to a free view. */
   export function show(elementId: string) {
-    store.change(showInView(store.design, viewId, elementId, freePosition()));
+    store.change(withPositions(store.design, new Map([[elementId, freePosition()]])));
     queueMicrotask(() => select(elementId));
   }
 
-  /** The given position or the middle of the diagram, moved aside while an element is already there. */
+  /** Shows a neighbour that is not connected yet, so that a line can be drawn to it. */
+  export function pull(elementId: string) {
+    pulled = [...pulled, elementId];
+    queueMicrotask(() => {
+      select(elementId);
+      void flow.fitView({ maxZoom: 1, padding: '10%', duration: 200 });
+    });
+  }
+
+  function withPositions(design: Design, changed: Map<string, Position>): Design {
+    if (isView) return placeInView(design, place, changed);
+    // Only what lies inside has a position of its own. Neighbours follow the frame.
+    const inside = sceneAt(design, place).inside.map(({ id }) => id);
+    const known = new Map<string, Position>(scene.inside.map((card) => [card.id, card]));
+    const positions = inside.flatMap((id) => {
+      const position = changed.get(id) ?? known.get(id);
+      return position ? [[id, position] as const] : [];
+    });
+    return positions.length > 0 ? arrangeScope(design, place, new Map(positions)) : design;
+  }
+
+  /** The given position, or a free place in the middle of the diagram. */
   function freePosition(screenPosition?: Position): Position {
+    if (screenPosition) return flow.screenToFlowPosition(screenPosition);
     const box = container.getBoundingClientRect();
-    const position = flow.screenToFlowPosition(
-      screenPosition ?? { x: box.x + box.width / 2 - 80, y: box.y + box.height / 2 - 30 },
-    );
-    const taken = ({ position: { x, y } }: ElementNode) =>
-      Math.abs(x - position.x) < NEW_ELEMENT_OFFSET / 2 &&
-      Math.abs(y - position.y) < NEW_ELEMENT_OFFSET / 2;
-    while (nodes.some(taken)) {
-      position.x += NEW_ELEMENT_OFFSET;
-      position.y += NEW_ELEMENT_OFFSET;
-    }
+    const position = flow.screenToFlowPosition({
+      x: box.x + box.width / 2 - 80,
+      y: box.y + box.height / 2 - 30,
+    });
+    const cards = [...scene.inside, ...scene.around];
+    const covered = () =>
+      cards.find(
+        (card) =>
+          position.x < card.x + card.width &&
+          card.x < position.x + NEW_CARD.width &&
+          position.y < card.y + card.height &&
+          card.y < position.y + NEW_CARD.height,
+      );
+    for (let card = covered(); card; card = covered()) position.y = card.y + card.height + NEW_CARD.gap;
     return position;
   }
 
@@ -97,13 +142,15 @@
     return false;
   }
 
-  function finishDrag({ nodes: dragged }: { nodes: ElementNode[] }) {
+  function finishDrag({ nodes: dragged }: { nodes: DiagramNode[] }) {
     const positions = new Map(dragged.map((node) => [node.id, node.position]));
-    if (positions.size > 0) store.change(moveElements(store.design, viewId, positions));
+    if (positions.size > 0) store.change(withPositions(store.design, positions));
   }
 
   function drop(event: DragEvent) {
-    const kind = ELEMENT_KINDS.find((name) => name === event.dataTransfer?.getData('text/plain'));
+    const kind = addableKinds(store.design, place).find(
+      (name) => name === event.dataTransfer?.getData('text/plain'),
+    );
     if (!kind) return;
     event.preventDefault();
     add(kind, { x: event.clientX, y: event.clientY });
@@ -133,7 +180,11 @@
     onnodedragstop={finishDrag}
     onselectiondragstop={(_event, dragged) => finishDrag({ nodes: dragged })}
     onselectionchange={(selected) =>
-      (selection = [...selected.nodes, ...selected.edges].map(({ id }) => id))}
+      (selection = [
+        ...selected.nodes.map(({ id }) => id),
+        ...selected.edges.flatMap((edge) => edge.data!.relations.map(({ id }) => id)),
+      ])}
+    zoomOnDoubleClick={false}
     onbeforedelete={async ({ nodes, edges }) => {
       store.change(removeItems(store.design, [...nodes, ...edges].map(({ id }) => id)));
       return false;
@@ -141,7 +192,7 @@
   >
     <Background variant={BackgroundVariant.Lines} gap={24} lineWidth={1} />
     <Controls showLock={false} />
-    <MiniMap pannable zoomable width={160} height={110} nodeColor="var(--ink-soft)" />
+    <MiniMap pannable zoomable width={160} height={110} nodeColor={(node) => (node.type === 'frame' ? 'transparent' : 'var(--ink-soft)')} />
   </SvelteFlow>
 </div>
 
@@ -163,6 +214,14 @@
     font-size: 0.8125rem;
   }
 
+  .canvas :global(.svelte-flow__edge.derived .svelte-flow__edge-path) {
+    stroke-dasharray: 6 4;
+  }
+
+  .canvas :global(.svelte-flow__node-frame) {
+    pointer-events: none !important;
+  }
+
   .canvas :global(.svelte-flow__handle) {
     width: 10px;
     height: 10px;
@@ -171,7 +230,7 @@
     opacity: 0;
   }
 
-  .canvas :global(.svelte-flow__node:is(:hover, :focus-visible, .selected) .svelte-flow__handle),
+  .canvas :global(.svelte-flow__node:is(:hover, :focus-visible, .selected) .svelte-flow__handle.connectable),
   .canvas :global(.svelte-flow__handle.connectingto) {
     opacity: 1;
   }
@@ -184,7 +243,7 @@
 
   /* Touch screens have no hover, so the handles stay visible there. */
   @media (hover: none) {
-    .canvas :global(.svelte-flow__handle) {
+    .canvas :global(.svelte-flow__handle.connectable) {
       width: 16px;
       height: 16px;
       opacity: 1;

@@ -1,5 +1,6 @@
 import { ApiError, api, type StoredDesign } from './api';
 import type { Design } from './model';
+import { upgrade } from './upgrade';
 
 const SAVE_DELAY_MS = 800;
 const RETRY_DELAY_MS = 5000;
@@ -24,9 +25,9 @@ export class DesignStore {
 
   constructor(stored: StoredDesign) {
     this.id = stored.id;
-    this.design = stored.document;
+    this.design = upgrade(stored.document);
     this.#version = stored.version;
-    this.#savedDesign = stored.document;
+    this.#savedDesign = this.design;
   }
 
   get canUndo() {

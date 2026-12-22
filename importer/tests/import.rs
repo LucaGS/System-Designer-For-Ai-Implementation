@@ -37,21 +37,23 @@ fn check(design: &Value) {
         assert!(elements.contains(relation["from"].as_str().unwrap()));
         assert!(elements.contains(relation["to"].as_str().unwrap()));
     }
-    let shown = design["views"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .flat_map(|view| view["nodes"].as_array().unwrap());
-    let shown: BTreeSet<_> = shown
-        .map(|node| node["element"].as_str().unwrap())
-        .collect();
-    assert_eq!(shown, elements);
-    for (prefix, key) in [
-        ("EL", "elements"),
-        ("REL", "relations"),
-        ("Q", "questions"),
-        ("VIEW", "views"),
-    ] {
+    for element in design["elements"].as_array().unwrap() {
+        if let Some(parent) = element["parent"].as_str() {
+            assert!(elements.contains(parent));
+        }
+        for (prefix, key) in [("OP", "operations"), ("F", "fields")] {
+            let prefix = format!("{prefix}-{}", &element["id"].as_str().unwrap()[3..]);
+            let parts = element[key].as_array().cloned().unwrap_or_default();
+            for (i, part) in parts.iter().enumerate() {
+                assert_eq!(part["id"], format!("{prefix}.{}", i + 1));
+            }
+            assert_eq!(
+                design["counters"][prefix].as_u64().unwrap_or(0) as usize,
+                parts.len()
+            );
+        }
+    }
+    for (prefix, key) in [("EL", "elements"), ("REL", "relations"), ("Q", "questions")] {
         let count = ids(key).len();
         assert_eq!(
             design["counters"][prefix].as_u64().unwrap_or(0) as usize,
@@ -75,6 +77,25 @@ fn operations(design: &Value, name: &str) -> Vec<String> {
     operations
         .iter()
         .map(|operation| operation["name"].as_str().unwrap().into())
+        .collect()
+}
+
+/// Felder ohne ihre IDs, die `check` schon prüft.
+fn fields(design: &Value, name: &str) -> Value {
+    let mut fields = element(design, name)["fields"].clone();
+    for field in fields.as_array_mut().unwrap() {
+        field.as_object_mut().unwrap().remove("id");
+    }
+    fields
+}
+
+/// Was in einem Baustein liegt.
+fn inside(design: &Value, name: &str) -> Vec<String> {
+    let parent = &element(design, name)["id"];
+    let elements = design["elements"].as_array().unwrap().iter();
+    elements
+        .filter(|element| element["parent"] == *parent)
+        .map(|element| element["name"].as_str().unwrap().into())
         .collect()
 }
 
@@ -202,7 +223,7 @@ fn imports_dotnet_with_react() {
     assert_eq!(tree["description"], "Ein Baum mit Standort.");
     assert_eq!(tree["origin"]["files"], json!(["backend/Entities/Tree.cs"]));
     assert_eq!(
-        tree["fields"],
+        fields(&design, "Tree"),
         json!([
             {"name": "Id", "type": "int", "rule": "Primärschlüssel"},
             {"name": "AreaId", "type": "int", "rule": "verweist auf Area"},
@@ -216,11 +237,10 @@ fn imports_dotnet_with_react() {
             "frontend calls backend",
             "backend reads PostgreSQL",
             "backend writes PostgreSQL",
-            "PostgreSQL stores Area",
-            "PostgreSQL stores Tree",
             "Tree references Area n:1",
         ]
     );
+    assert_eq!(inside(&design, "PostgreSQL"), ["Area", "Tree"]);
 }
 
 #[test]
@@ -299,7 +319,7 @@ fn imports_spring() {
         "OrderRequest"
     );
     assert_eq!(
-        element(&design, "Order")["fields"],
+        fields(&design, "Order"),
         json!([
             {"name": "id", "type": "Long", "rule": "Primärschlüssel"},
             {"name": "number", "type": "String", "rule": "Pflichtfeld, eindeutig, höchstens 20 Zeichen"},
@@ -371,8 +391,6 @@ fn imports_symfony() {
         [
             "demo reads PostgreSQL",
             "demo writes PostgreSQL",
-            "PostgreSQL stores Plan",
-            "PostgreSQL stores User",
             "Plan references User n:1",
         ]
     );
@@ -481,13 +499,11 @@ fn imports_node_with_prisma() {
             "web calls api",
             "api reads PostgreSQL",
             "api writes PostgreSQL",
-            "PostgreSQL stores User",
-            "PostgreSQL stores Post",
-            "PostgreSQL stores Tag",
             "Post references User n:1",
             "Post references Tag n:m",
         ]
     );
+    assert_eq!(inside(&design, "PostgreSQL"), ["User", "Post", "Tag"]);
 }
 
 #[test]
@@ -526,7 +542,7 @@ fn imports_axum_with_sql() {
         ]
     );
     assert_eq!(
-        element(&design, "designs")["fields"],
+        fields(&design, "designs"),
         json!([
             {"name": "id", "type": "bigint", "rule": "Pflichtfeld, Primärschlüssel"},
             {"name": "owner_id", "type": "uuid", "rule": "verweist auf owners"},
@@ -541,6 +557,22 @@ fn imports_axum_with_sql() {
             .iter()
             .all(|element| element["name"] != "tmp")
     );
+}
+
+#[test]
+fn many_operations_become_modules() {
+    let routes: String = ["trees", "areas"]
+        .iter()
+        .flat_map(|area| (0..6).map(move |i| format!("app.get('/api/{area}/{i}', show);\n")))
+        .chain(["app.get('/health', show);\n".to_string()])
+        .collect();
+    let (design, _) = import(&[
+        ("package.json", r#"{"dependencies": {"express": "4"}}"#),
+        ("index.js", &routes),
+    ]);
+    assert_eq!(operations(&design, "demo"), ["GET /health"]);
+    assert_eq!(inside(&design, "demo"), ["areas", "trees"]);
+    assert_eq!(operations(&design, "trees").len(), 6);
 }
 
 #[test]

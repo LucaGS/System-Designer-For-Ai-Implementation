@@ -1,42 +1,79 @@
 <script lang="ts">
   import {
     CARDINALITIES,
-    ELEMENT_KINDS,
     KIND_NAMES,
     RELATION_KINDS,
     RELATION_NAMES,
+    SYSTEM,
+    addOperation,
+    canContain,
     hasFields,
     hasOperations,
     hideFromView,
+    indexOf,
+    moveOperation,
     removeItems,
     removeView,
     renameView,
     updateElement,
+    updateOperation,
     updateProject,
     updateRelation,
     type Cardinality,
     type Element,
     type ElementKind,
-    type Field,
     type Operation,
     type Project,
     type Relation,
     type RelationKind,
     type View,
   } from './lib/model';
+  import { canOpen } from './lib/levels';
   import type { DesignStore } from './lib/store.svelte';
 
-  let { store, view, selection }: { store: DesignStore; view: View; selection: string[] } = $props();
+  let {
+    store,
+    view,
+    place,
+    selection,
+    onopen,
+  }: {
+    store: DesignStore;
+    /** The open view, if it is a free one. */
+    view: View | undefined;
+    place: string;
+    selection: string[];
+    onopen: (id: string) => void;
+  } = $props();
+
+  const FREE_KINDS: ElementKind[] = ['actor', 'ui', 'service', 'datastore', 'external'];
 
   const design = $derived(store.design);
   const selected = $derived(new Set(selection));
   const elements = $derived(design.elements.filter(({ id }) => selected.has(id)));
   const relations = $derived(design.relations.filter(({ id }) => selected.has(id)));
-  const count = $derived(elements.length + relations.length);
+  const operations = $derived(
+    selection.flatMap((id) => indexOf(design).operations.get(id)?.operation ?? []),
+  );
+  const count = $derived(elements.length + relations.length + operations.length);
   const element = $derived(count === 1 ? elements[0] : undefined);
   const relation = $derived(count === 1 ? relations[0] : undefined);
 
-  const nameOf = (id: string) => design.elements.find((item) => item.id === id)?.name || id;
+  const operation = $derived(count === 1 ? operations[0] : undefined);
+  const openable = $derived(count === 1 ? selection.find((id) => id !== place && canOpen(design, id)) : undefined);
+
+  const nameOf = (id: string) =>
+    (id === SYSTEM ? design.project.name : indexOf(design).elements.get(id)?.name) || id;
+
+  /** Where an operation can lie: in the service or in one of its modules. */
+  const operationHomes = $derived.by(() => {
+    if (!operation) return [];
+    const { owner } = indexOf(design).operations.get(operation.id)!;
+    const service = owner.kind === 'module' ? owner.parent : owner.id;
+    return design.elements.filter(
+      ({ id, kind, parent }) => id === owner.id || id === service || (kind === 'module' && parent === service),
+    );
+  });
 
   // The keys join typing in one field into one undo step.
   const setElement = (id: string, patch: Partial<Element>, key?: string) =>
@@ -46,16 +83,13 @@
   const setProject = (patch: Partial<Project>, key?: string) =>
     store.change(updateProject(design, patch), key && `project.${key}`);
 
-  function setField(owner: Element, index: number, patch: Partial<Field>) {
-    const fields = owner.fields!.map((field, i) => (i === index ? { ...field, ...patch } : field));
-    setElement(owner.id, { fields }, `fields.${index}.${Object.keys(patch)}`);
-  }
+  const setOperation = (id: string, patch: Partial<Operation>, key?: string) =>
+    store.change(updateOperation(design, id, patch), key && `${id}.${key}`);
 
-  function setOperation(owner: Element, index: number, patch: Partial<Operation>) {
-    const operations = owner.operations!.map((operation, i) =>
-      i === index ? { ...operation, ...patch } : operation,
-    );
-    setElement(owner.id, { operations }, `operations.${index}.${Object.keys(patch)}`);
+  function createOperation(owner: Element) {
+    const [next, id] = addOperation(design, owner.id);
+    store.change(next);
+    onopen(id);
   }
 
   const split = (text: string, separator: string) =>
@@ -63,8 +97,6 @@
       .split(separator)
       .map((part) => part.trim())
       .filter(Boolean);
-
-  const without = <T,>(items: T[], index: number) => items.filter((_, i) => i !== index);
 </script>
 
 <div class="inspector">
@@ -77,16 +109,32 @@
         oninput={(event) => setElement(element.id, { name: event.currentTarget.value }, 'name')}
       />
     </label>
-    <label class="field">
-      Art
-      <select
-        value={element.kind}
-        onchange={(event) =>
-          setElement(element.id, { kind: event.currentTarget.value as ElementKind })}
-      >
-        {#each ELEMENT_KINDS as kind (kind)}<option value={kind}>{KIND_NAMES[kind]}</option>{/each}
-      </select>
-    </label>
+    {#if FREE_KINDS.includes(element.kind)}
+      <label class="field">
+        Art
+        <select
+          value={element.kind}
+          onchange={(event) =>
+            setElement(element.id, { kind: event.currentTarget.value as ElementKind })}
+        >
+          {#each FREE_KINDS as kind (kind)}<option value={kind}>{KIND_NAMES[kind]}</option>{/each}
+        </select>
+      </label>
+    {:else}
+      <label class="field">
+        {KIND_NAMES[element.kind]} in
+        <select
+          value={element.parent ?? ''}
+          onchange={(event) =>
+            setElement(element.id, { parent: event.currentTarget.value || undefined })}
+        >
+          <option value="">noch nicht zugeordnet</option>
+          {#each design.elements.filter(({ kind }) => canContain(kind, element.kind)) as home (home.id)}
+            <option value={home.id}>{home.name || home.id}</option>
+          {/each}
+        </select>
+      </label>
+    {/if}
     <label class="field">
       Beschreibung
       <textarea
@@ -96,98 +144,24 @@
       ></textarea>
     </label>
 
-    {#if hasFields(element.kind)}
-      <section>
-        <h3>Felder</h3>
-        {#each element.fields ?? [] as field, index (index)}
-          <div class="entry" role="group" aria-label="Feld {index + 1}">
-            <input
-              class="cell"
-              aria-label="Name"
-              placeholder="Name"
-              value={field.name}
-              oninput={(event) => setField(element, index, { name: event.currentTarget.value })}
-            />
-            <input
-              class="cell"
-              aria-label="Typ"
-              placeholder="Typ"
-              value={field.type}
-              oninput={(event) => setField(element, index, { type: event.currentTarget.value })}
-            />
-            <input
-              class="cell wide"
-              aria-label="Regel"
-              placeholder="Regel, z. B. eindeutig"
-              value={field.rule ?? ''}
-              oninput={(event) => setField(element, index, { rule: event.currentTarget.value })}
-            />
-            <button
-              class="button quiet wide"
-              onclick={() => setElement(element.id, { fields: without(element.fields!, index) })}
-              >Feld entfernen</button
-            >
-          </div>
-        {/each}
-        <button
-          class="button"
-          onclick={() =>
-            setElement(element.id, { fields: [...(element.fields ?? []), { name: '', type: '' }] })}
-          >Feld hinzufügen</button
-        >
-      </section>
+    {#if hasFields(element.kind) && element.id !== place}
+      <p class="note">
+        {element.fields?.length === 1 ? '1 Feld' : `${element.fields?.length ?? 0} Felder`}, zum
+        Bearbeiten öffnen.
+      </p>
     {/if}
 
     {#if hasOperations(element.kind)}
       <section>
         <h3>Operationen</h3>
-        {#each element.operations ?? [] as operation, index (index)}
-          <div class="entry" role="group" aria-label="Operation {index + 1}">
-            <input
-              class="cell wide"
-              aria-label="Name"
-              placeholder="Name, z. B. POST /api/links"
-              value={operation.name}
-              oninput={(event) => setOperation(element, index, { name: event.currentTarget.value })}
-            />
-            <input
-              class="cell wide"
-              aria-label="Eingabe"
-              placeholder="Eingabe"
-              value={operation.input ?? ''}
-              oninput={(event) => setOperation(element, index, { input: event.currentTarget.value })}
-            />
-            <input
-              class="cell wide"
-              aria-label="Ausgabe"
-              placeholder="Ausgabe"
-              value={operation.output}
-              oninput={(event) =>
-                setOperation(element, index, { output: event.currentTarget.value })}
-            />
-            <input
-              class="cell wide"
-              aria-label="Fehler, mit Komma getrennt"
-              placeholder="Fehler, mit Komma getrennt"
-              value={operation.errors?.join(', ') ?? ''}
-              onchange={(event) =>
-                setOperation(element, index, { errors: split(event.currentTarget.value, ',') })}
-            />
-            <button
-              class="button quiet wide"
-              onclick={() =>
-                setElement(element.id, { operations: without(element.operations!, index) })}
-              >Operation entfernen</button
-            >
-          </div>
-        {/each}
-        <button
-          class="button"
-          onclick={() =>
-            setElement(element.id, {
-              operations: [...(element.operations ?? []), { name: '', output: '' }],
-            })}>Operation hinzufügen</button
-        >
+        {#if element.operations?.length}
+          <ul>
+            {#each element.operations as { id, name } (id)}
+              <li><button class="link" onclick={() => onopen(id)}>{name || id}</button></li>
+            {/each}
+          </ul>
+        {/if}
+        <button class="button" onclick={() => createOperation(element)}>Operation hinzufügen</button>
       </section>
     {/if}
 
@@ -211,6 +185,53 @@
         {/each}
       </fieldset>
     {/if}
+  {:else if operation}
+    <h2>{operation.id}</h2>
+    <label class="field">
+      Name
+      <input
+        value={operation.name}
+        placeholder="z. B. POST /api/links"
+        oninput={(event) => setOperation(operation.id, { name: event.currentTarget.value }, 'name')}
+      />
+    </label>
+    {#if operationHomes.length > 1}
+      <label class="field">
+        Operation in
+        <select
+          value={indexOf(design).operations.get(operation.id)!.owner.id}
+          onchange={(event) =>
+            store.change(moveOperation(design, operation.id, event.currentTarget.value))}
+        >
+          {#each operationHomes as home (home.id)}
+            <option value={home.id}>{home.name || home.id}</option>
+          {/each}
+        </select>
+      </label>
+    {/if}
+    <label class="field">
+      Eingabe in Worten
+      <input
+        value={operation.input ?? ''}
+        oninput={(event) => setOperation(operation.id, { input: event.currentTarget.value }, 'input')}
+      />
+    </label>
+    <label class="field">
+      Ausgabe in Worten
+      <input
+        value={operation.output}
+        oninput={(event) =>
+          setOperation(operation.id, { output: event.currentTarget.value }, 'output')}
+      />
+    </label>
+    <label class="field">
+      Fehler, mit Komma getrennt
+      <input
+        value={operation.errors?.join(', ') ?? ''}
+        onchange={(event) =>
+          setOperation(operation.id, { errors: split(event.currentTarget.value, ',') })}
+      />
+    </label>
   {:else if relation}
     <h2>{relation.id}</h2>
     <p>Von <strong>{nameOf(relation.from)}</strong> zu <strong>{nameOf(relation.to)}</strong></p>
@@ -256,6 +277,13 @@
     >
   {:else if count > 1}
     <h2>{count} ausgewählt</h2>
+    {#if relations.length > 0}
+      <ul>
+        {#each relations as { id, from, to, kind, label } (id)}
+          <li>{nameOf(from)} {label || RELATION_NAMES[kind]} {nameOf(to)}</li>
+        {/each}
+      </ul>
+    {/if}
   {:else}
     <h2>Software</h2>
     <label class="field">
@@ -294,6 +322,7 @@
       ></textarea>
     </label>
 
+    {#if view}
     <section>
       <h2>Ansicht</h2>
       <label class="field">
@@ -304,18 +333,20 @@
             store.change(renameView(design, view.id, event.currentTarget.value), `${view.id}.name`)}
         />
       </label>
-      {#if design.views.length > 1}
-        <button class="button" onclick={() => store.change(removeView(design, view.id))}
-          >Ansicht löschen</button
-        >
-        <p class="note">Die Bausteine bleiben im Entwurf erhalten.</p>
-      {/if}
+      <button class="button" onclick={() => store.change(removeView(design, view.id))}
+        >Ansicht löschen</button
+      >
+      <p class="note">Die Bausteine bleiben im Entwurf erhalten.</p>
     </section>
+    {/if}
   {/if}
 
   {#if count > 0}
     <footer>
-      {#if elements.length > 0}
+      {#if openable}
+        <button class="button primary" onclick={() => onopen(openable)}>Öffnen</button>
+      {/if}
+      {#if view && elements.length > 0}
         <button
           class="button"
           onclick={() =>
@@ -366,22 +397,23 @@
     border-top: 1px solid var(--line);
   }
 
-  .entry {
+  ul {
     display: grid;
-    grid-template-columns: 1fr 1fr;
     gap: 0.3rem;
-    width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.9375rem;
+    overflow-wrap: anywhere;
   }
 
-  .wide {
-    grid-column: 1 / -1;
-  }
-
-  .entry .button {
-    justify-self: start;
-    padding-inline: 0;
-    font-size: 0.875rem;
-    color: var(--ink-soft);
+  .link {
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: left;
+    text-decoration: underline;
+    cursor: pointer;
   }
 
   fieldset {

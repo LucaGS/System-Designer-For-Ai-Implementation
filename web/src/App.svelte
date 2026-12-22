@@ -12,9 +12,10 @@
 
   let page = $state.raw<Page>({ name: 'loading' });
 
-  // The address after the # is the ID of the open design, so that a design can be bookmarked.
+  // The address after the # is the ID of the open design and the place in it, so that both can be
+  // bookmarked. The editor follows changes of the place itself.
   async function openAddress() {
-    const id = location.hash.slice(1);
+    const [id] = location.hash.slice(1).split('/');
     page = { name: 'loading' };
     try {
       if (id) page = { name: 'editor', stored: await api.read(id) };
@@ -34,10 +35,15 @@
     void openAddress();
   }
 
+  function followAddress() {
+    const [id] = location.hash.slice(1).split('/');
+    if (page.name !== 'editor' || page.stored.id !== id) void openAddress();
+  }
+
   onMount(openAddress);
 </script>
 
-<svelte:window onhashchange={openAddress} onpopstate={openAddress} />
+<svelte:window onhashchange={followAddress} onpopstate={followAddress} />
 
 {#if page.name === 'login'}
   <main class="center"><Login onsuccess={openAddress} /></main>

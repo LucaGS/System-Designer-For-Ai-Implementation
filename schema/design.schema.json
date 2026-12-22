@@ -18,14 +18,14 @@
   ],
   "properties": {
     "schemaVersion": {
-      "const": 1
+      "const": 2
     },
     "counters": {
       "type": "object",
       "description": "Zuletzt vergebene Nummer je ID-Präfix, damit gelöschte IDs nicht erneut vergeben werden",
       "additionalProperties": false,
       "patternProperties": {
-        "^(REQ|EL|REL|DEC|Q|TASK|VIEW|AC-[1-9][0-9]*)$": {
+        "^(REQ|EL|REL|DEC|Q|TASK|VIEW|(AC|OP|F)-[1-9][0-9]*)$": {
           "type": "integer",
           "minimum": 0
         }
@@ -153,11 +153,17 @@
               "service",
               "datastore",
               "external",
+              "module",
               "entity"
             ]
           },
           "name": {
             "type": "string"
+          },
+          "parent": {
+            "type": "string",
+            "pattern": "^EL-[1-9][0-9]*$",
+            "description": "Baustein, in dem dieser liegt: Module in service oder ui, Datenobjekte in datastore"
           },
           "description": {
             "type": "string"
@@ -176,18 +182,37 @@
               "type": "object",
               "additionalProperties": false,
               "required": [
+                "id",
                 "name",
                 "output"
               ],
               "properties": {
-                "name": {
-                  "type": "string"
+                "id": {
+                  "type": "string",
+                  "pattern": "^OP-[1-9][0-9]*\\.[1-9][0-9]*$"
                 },
-                "output": {
+                "name": {
                   "type": "string"
                 },
                 "input": {
                   "type": "string"
+                },
+                "inputs": {
+                  "type": "array",
+                  "description": "Eingabe als einzelne Werte",
+                  "items": {
+                    "$ref": "#/$defs/param"
+                  }
+                },
+                "output": {
+                  "type": "string"
+                },
+                "outputs": {
+                  "type": "array",
+                  "description": "Ausgabe als einzelne Werte",
+                  "items": {
+                    "$ref": "#/$defs/param"
+                  }
                 },
                 "errors": {
                   "type": "array",
@@ -204,10 +229,15 @@
               "type": "object",
               "additionalProperties": false,
               "required": [
+                "id",
                 "name",
                 "type"
               ],
               "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^F-[1-9][0-9]*\\.[1-9][0-9]*$"
+                },
                 "name": {
                   "type": "string"
                 },
@@ -245,7 +275,8 @@
                 "kind": {
                   "enum": [
                     "service",
-                    "external"
+                    "external",
+                    "module"
                   ]
                 }
               }
@@ -267,6 +298,23 @@
             "else": {
               "properties": {
                 "fields": false
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "module",
+                    "entity"
+                  ]
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "parent": false
               }
             }
           }
@@ -291,11 +339,11 @@
           },
           "from": {
             "type": "string",
-            "pattern": "^EL-[1-9][0-9]*$"
+            "pattern": "^(SYSTEM|EL-[1-9][0-9]*)$"
           },
           "to": {
             "type": "string",
-            "pattern": "^EL-[1-9][0-9]*$"
+            "pattern": "^(SYSTEM|EL-[1-9][0-9]*)$"
           },
           "kind": {
             "enum": [
@@ -303,7 +351,6 @@
               "calls",
               "reads",
               "writes",
-              "stores",
               "references"
             ]
           },
@@ -367,7 +414,7 @@
             "type": "array",
             "items": {
               "type": "string",
-              "pattern": "^EL-[1-9][0-9]*$"
+              "pattern": "^(EL-[1-9][0-9]*|(OP|F)-[1-9][0-9]*\\.[1-9][0-9]*)$"
             },
             "uniqueItems": true
           }
@@ -507,6 +554,11 @@
           "name": {
             "type": "string"
           },
+          "scope": {
+            "type": "string",
+            "pattern": "^(CONTEXT|SYSTEM|EL-[1-9][0-9]*)$",
+            "description": "Ebene oder Baustein, dessen Anordnung die Ansicht festhält. Ohne scope ist es eine freie Zusammenstellung."
+          },
           "nodes": {
             "type": "array",
             "items": {
@@ -520,7 +572,7 @@
               "properties": {
                 "element": {
                   "type": "string",
-                  "pattern": "^EL-[1-9][0-9]*$"
+                  "pattern": "^(SYSTEM|EL-[1-9][0-9]*|OP-[1-9][0-9]*\\.[1-9][0-9]*)$"
                 },
                 "x": {
                   "type": "number"
@@ -531,6 +583,34 @@
               }
             }
           }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "param": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "description": "Mit field gelten Typ und Regel des Feldes, sonst stehen sie hier.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "field": {
+          "type": "string",
+          "pattern": "^F-[1-9][0-9]*\\.[1-9][0-9]*$"
+        },
+        "type": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string"
+        },
+        "optional": {
+          "type": "boolean"
         }
       }
     }

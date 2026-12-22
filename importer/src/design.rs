@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 pub struct Design {
     pub schema_version: u32,
     /// Zuletzt vergebene Nummer je ID-Präfix. Der Editor zählt von hier weiter.
-    pub counters: BTreeMap<&'static str, usize>,
+    pub counters: BTreeMap<String, usize>,
     pub project: Project,
     pub requirements: Vec<Never>,
     pub elements: Vec<Element>,
@@ -16,7 +16,8 @@ pub struct Design {
     pub decisions: Vec<Never>,
     pub questions: Vec<Question>,
     pub tasks: Vec<Never>,
-    pub views: Vec<View>,
+    /// Leer: Der Editor ordnet jede Ebene selbst an, bis man etwas verschiebt.
+    pub views: Vec<Never>,
 }
 
 /// Für Listen, die der Import bewusst leer lässt: Anforderungen, Entscheidungen
@@ -50,6 +51,7 @@ pub enum ElementKind {
     Service,
     Datastore,
     External,
+    Module,
     Entity,
 }
 
@@ -58,18 +60,29 @@ pub struct Element {
     pub id: String,
     pub kind: ElementKind,
     pub name: String,
+    /// Baustein, in dem dieser liegt. Daraus ergeben sich die Ebenen im Editor.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
     pub description: String,
     pub satisfies: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub operations: Vec<Operation>,
+    pub operations: Vec<Numbered<Operation>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub fields: Vec<Field>,
+    pub fields: Vec<Numbered<Field>>,
     pub origin: Origin,
 }
 
 #[derive(Debug, Serialize)]
 pub struct Origin {
     pub files: Vec<String>,
+}
+
+/// Teil eines Bausteins mit eigener ID, etwa `F-5.3` für das dritte Feld von `EL-5`.
+#[derive(Debug, Serialize)]
+pub struct Numbered<T> {
+    pub id: String,
+    #[serde(flatten)]
+    pub item: T,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -96,7 +109,6 @@ pub enum RelationKind {
     Calls,
     Reads,
     Writes,
-    Stores,
     References,
 }
 
@@ -128,18 +140,4 @@ pub struct Question {
     pub id: String,
     pub question: String,
     pub blocking: bool,
-}
-
-#[derive(Debug, Serialize)]
-pub struct View {
-    pub id: String,
-    pub name: String,
-    pub nodes: Vec<Node>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct Node {
-    pub element: String,
-    pub x: i32,
-    pub y: i32,
 }

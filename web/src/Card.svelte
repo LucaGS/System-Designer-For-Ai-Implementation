@@ -1,29 +1,46 @@
 <script lang="ts">
   import { Handle, Position, type NodeProps } from '@xyflow/svelte';
-  import type { ElementNode } from './lib/flow';
+  import { getContext } from 'svelte';
+  import type { CardNode } from './lib/flow';
+  import { MAX_ROWS, nameOf } from './lib/levels';
   import { KIND_NAMES } from './lib/model';
 
-  // Keeps cards readable. The inspector shows all fields.
-  const MAX_FIELDS = 8;
-
-  let { data, selected }: NodeProps<ElementNode> = $props();
-  const element = $derived(data.element);
-  const fields = $derived(element.fields ?? []);
+  let { id, data, selected }: NodeProps<CardNode> = $props();
+  const open = getContext<(id: string) => void>('open');
+  const card = $derived(data.card);
+  const item = $derived(card.item);
+  const kind = $derived(item.type === 'element' ? item.element.kind : item.type);
+  const caption = $derived(
+    item.type === 'element'
+      ? `${KIND_NAMES[item.element.kind]}, ${id}`
+      : item.type === 'operation'
+        ? `Operation, ${id}`
+        : 'Diese Software',
+  );
 </script>
 
-<div class={["card", element.kind, { selected }]}>
+<!-- The same is possible with the keyboard through the button in the inspector. -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+  class={['card', kind, { selected, faded: data.faded, openable: card.openable }]}
+  ondblclick={() => card.openable && open(id)}
+  title={card.openable ? 'Doppelklick öffnet' : undefined}
+>
   <div class="head">
-    <strong>{element.name || 'Ohne Namen'}</strong>
-    <span>{KIND_NAMES[element.kind]}, {element.id}</span>
+    <strong>{nameOf(item) || 'Ohne Namen'}</strong>
+    <span>{caption}</span>
+    {#if card.contents}<span>{card.contents}</span>{/if}
   </div>
-  {#if fields.length > 0}
+  {#if card.rows.length > 0}
     <table>
       <tbody>
-        {#each fields.slice(0, MAX_FIELDS) as field, index (index)}
-          <tr><td>{field.name}</td><td>{field.type}</td></tr>
+        {#each card.rows.slice(0, MAX_ROWS) as row, index (index)}
+          <tr>
+            {#if row.type}<td>{row.name}</td><td>{row.type}</td>{:else}<td colspan="2">{row.name}</td>{/if}
+          </tr>
         {/each}
-        {#if fields.length > MAX_FIELDS}
-          <tr><td colspan="2" class="more">und {fields.length - MAX_FIELDS} weitere</td></tr>
+        {#if card.rows.length > MAX_ROWS}
+          <tr><td colspan="2" class="more">und {card.rows.length - MAX_ROWS} weitere</td></tr>
         {/if}
       </tbody>
     </table>
@@ -69,6 +86,15 @@
     box-shadow: 0 0 0 3px var(--mark-soft);
   }
 
+  .faded {
+    opacity: 0.6;
+  }
+
+  .faded:hover,
+  .faded.selected {
+    opacity: 1;
+  }
+
   .actor {
     border-radius: 999px;
     text-align: center;
@@ -79,12 +105,27 @@
     border-radius: 6px;
   }
 
-  .service {
+  .service,
+  .system {
     background: var(--ink);
     color: var(--sheet);
   }
 
-  .service span {
+  .system .head {
+    padding: 1.4rem 1.6rem;
+  }
+
+  .module {
+    border-left-width: 8px;
+  }
+
+  .operation {
+    border-width: 1px;
+    border-radius: 10px;
+  }
+
+  .service span,
+  .system span {
     color: #c3d1dc;
   }
 

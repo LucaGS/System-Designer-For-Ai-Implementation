@@ -1,4 +1,4 @@
-//! Baut aus den Funden einen Entwurf mit IDs, Beziehungen, Fragen und Ansichten.
+//! Baut aus den Funden einen Entwurf mit IDs, Ebenen, Beziehungen und Fragen.
 
 use crate::design::*;
 use crate::manifest::{Component, Inventory, Kind, Usage};
@@ -7,6 +7,8 @@ use crate::text::{first_paragraph, re};
 use std::collections::{BTreeMap, BTreeSet};
 
 const UNKNOWN_STORE: &str = "Datenbank";
+/// Ab dieser Zahl von Schnittstellen wird ein Dienst in Module gegliedert.
+const MANY_OPERATIONS: usize = 12;
 
 struct Builder {
     elements: Vec<Element>,
@@ -26,6 +28,7 @@ impl Builder {
             id: format!("EL-{}", self.elements.len() + 1),
             kind,
             name: name.into(),
+            parent: None,
             description,
             satisfies: Vec::new(),
             operations: Vec::new(),
@@ -114,16 +117,23 @@ pub fn design(repo: &Repo, inventory: &Inventory, warnings: &mut Vec<String>) ->
     }
     add_entities(&mut builder, inventory, &stores);
 
-    let views = views(&builder);
-    let counters = [
+    let mut counters: BTreeMap<String, usize> = [
         ("EL", builder.elements.len()),
         ("REL", builder.relations.len()),
         ("Q", builder.questions.len()),
-        ("VIEW", views.len()),
-    ];
+    ]
+    .into_iter()
+    .map(|(prefix, last)| (prefix.to_string(), last))
+    .collect();
+    for element in &builder.elements {
+        let number = &element.id[3..];
+        counters.insert(format!("OP-{number}"), element.operations.len());
+        counters.insert(format!("F-{number}"), element.fields.len());
+    }
+    counters.retain(|_, last| *last > 0);
     Design {
-        schema_version: 1,
-        counters: counters.into_iter().filter(|(_, last)| *last > 0).collect(),
+        schema_version: 2,
+        counters,
         project: Project {
             name: repo.name.clone(),
             // Leere Texte meldet die Prüfung vor dem Export, ein Platzhalter bliebe unbemerkt.
@@ -140,7 +150,7 @@ pub fn design(repo: &Repo, inventory: &Inventory, warnings: &mut Vec<String>) ->
         decisions: Vec::new(),
         questions: builder.questions,
         tasks: Vec::new(),
-        views,
+        views: Vec::new(),
     }
 }
 
@@ -169,17 +179,66 @@ fn add_component(builder: &mut Builder, component: &Component) -> usize {
     };
     let element = builder.element(kind, &component.name, description, component.files.clone());
     if component.kind == Kind::Service {
-        builder.elements[element].operations = component
-            .operations
-            .iter()
-            .map(|operation| Operation {
-                name: format!("{} {}", operation.method, operation.path),
-                output: operation.output.clone().unwrap_or_default(),
-                input: operation.input.clone(),
-            })
-            .collect();
+        add_operations(builder, element, component);
     }
     element
+}
+
+/// Viele Schnittstellen kommen nach dem ersten Teil ihres Pfades in Module, damit
+/// der Dienst übersichtlich bleibt. Einzelne liegen direkt im Dienst.
+fn add_operations(builder: &mut Builder, service: usize, component: &Component) {
+    let mut areas: BTreeMap<&str, usize> = BTreeMap::new();
+    for area in component.operations.iter().filter_map(|o| area(&o.path)) {
+        *areas.entry(area).or_default() += 1;
+    }
+    areas.retain(|_, count| *count > 1);
+    if component.operations.len() <= MANY_OPERATIONS || areas.len() < 2 {
+        areas.clear();
+    }
+    let mut own = Vec::new();
+    let mut modules: BTreeMap<&str, Vec<Operation>> = BTreeMap::new();
+    for operation in &component.operations {
+        let target = match area(&operation.path) {
+            Some(area) if areas.contains_key(area) => modules.entry(area).or_default(),
+            _ => &mut own,
+        };
+        target.push(Operation {
+            name: format!("{} {}", operation.method, operation.path),
+            output: operation.output.clone().unwrap_or_default(),
+            input: operation.input.clone(),
+        });
+    }
+    builder.elements[service].operations = numbered("OP", service, own);
+    for (area, operations) in modules {
+        let module = builder.element(
+            ElementKind::Module,
+            area,
+            format!("Schnittstellen für `{area}`."),
+            component.files.clone(),
+        );
+        builder.elements[module].parent = Some(builder.elements[service].id.clone());
+        builder.elements[module].operations = numbered("OP", module, operations);
+    }
+}
+
+/// Erster Teil eines Pfades, der etwas über den Inhalt sagt: `trees` bei `/api/v1/trees/{id}`.
+fn area(path: &str) -> Option<&str> {
+    path.split('/')
+        .filter(|part| !part.is_empty())
+        .find(|part| {
+            !part.eq_ignore_ascii_case("api") && !re!(r"^(?i:v\d+)$|[{}:*]").is_match(part)
+        })
+}
+
+fn numbered<T>(prefix: &str, element: usize, items: Vec<T>) -> Vec<Numbered<T>> {
+    items
+        .into_iter()
+        .enumerate()
+        .map(|(i, item)| Numbered {
+            id: format!("{prefix}-{}.{}", element + 1, i + 1),
+            item,
+        })
+        .collect()
 }
 
 fn with_full_stop(text: &str) -> String {
@@ -443,10 +502,10 @@ fn add_entities(builder: &mut Builder, inventory: &Inventory, stores: &BTreeMap<
                 description,
                 [entity.file.clone()],
             );
-            builder.elements[element].fields = entity.fields.clone();
+            builder.elements[element].fields = numbered("F", element, entity.fields.clone());
             ids.insert(&entity.name, element);
             if let Some(store) = stores.get(&index) {
-                builder.relate(*store, element, RelationKind::Stores, "speichert", None);
+                builder.elements[element].parent = Some(builder.elements[*store].id.clone());
             }
         }
         for entity in &component.entities {
@@ -512,86 +571,6 @@ fn stack(inventory: &Inventory) -> Vec<String> {
     out
 }
 
-/// Geschätzte Höhe einer Karte im Editor. Sie zeigt höchstens acht Felder und darunter
-/// die Zahl der übrigen, siehe `web/src/ElementCard.svelte`.
-fn card_height(element: &Element) -> i32 {
-    const SHOWN: usize = 8;
-    let lines = |text: &str| text.chars().count().div_ceil(16).max(1) as i32;
-    let rows = element
-        .fields
-        .iter()
-        .take(SHOWN)
-        .map(|field| 8 + 18 * lines(&field.name).max(lines(&field.ty)));
-    let more = if element.fields.len() > SHOWN { 26 } else { 0 };
-    64 + rows.sum::<i32>() + more
-}
-
-/// Eine Ansicht für den Aufbau, eine zweite für das Datenmodell.
-fn views(builder: &Builder) -> Vec<View> {
-    let ids = |kinds: &[ElementKind]| {
-        let elements = builder
-            .elements
-            .iter()
-            .filter(|element| kinds.contains(&element.kind));
-        elements
-            .map(|element| element.id.clone())
-            .collect::<Vec<_>>()
-    };
-    let node = |element: &String, column: usize, row: usize| Node {
-        element: element.clone(),
-        x: column as i32 * 320,
-        y: row as i32 * 220,
-    };
-    let mut views = Vec::new();
-    let columns = [
-        ids(&[ElementKind::Ui]),
-        ids(&[ElementKind::Service]),
-        ids(&[ElementKind::Datastore, ElementKind::External]),
-    ];
-    let nodes: Vec<Node> = columns
-        .iter()
-        .filter(|column| !column.is_empty())
-        .enumerate()
-        .flat_map(|(x, column)| column.iter().enumerate().map(move |(y, id)| node(id, x, y)))
-        .collect();
-    views.push(("Überblick", nodes));
-
-    let entities: Vec<&Element> = builder
-        .elements
-        .iter()
-        .filter(|element| element.kind == ElementKind::Entity)
-        .collect();
-    if !entities.is_empty() {
-        // Die Karten zeigen alle Felder. Jede kommt in die Spalte, die gerade am kürzesten ist.
-        let mut heights = vec![0; (entities.len() as f64).sqrt().ceil() as usize];
-        let nodes = entities
-            .into_iter()
-            .map(|entity| {
-                let column = (0..heights.len())
-                    .min_by_key(|i| heights[*i])
-                    .unwrap_or_default();
-                let node = Node {
-                    element: entity.id.clone(),
-                    x: column as i32 * 320,
-                    y: heights[column],
-                };
-                heights[column] += card_height(entity) + 80;
-                node
-            })
-            .collect();
-        views.push(("Datenmodell", nodes));
-    }
-    views
-        .into_iter()
-        .enumerate()
-        .map(|(i, (name, nodes))| View {
-            id: format!("VIEW-{}", i + 1),
-            name: name.into(),
-            nodes,
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -622,5 +601,12 @@ mod tests {
         assert!(!hit("/api/trees", "/api/trees/{id}", true));
         assert!(!hit("${BASE}/users", "/api/admin/users", true));
         assert_eq!(segments("./lib/api"), None);
+    }
+
+    #[test]
+    fn finds_the_area_of_a_path() {
+        assert_eq!(area("/api/v1/Trees/{id}"), Some("Trees"));
+        assert_eq!(area("/{id}"), None);
+        assert_eq!(area("/"), None);
     }
 }
