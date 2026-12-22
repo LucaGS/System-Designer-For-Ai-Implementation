@@ -46,6 +46,7 @@
                   <td class="linked id">{field.id}</td>
                   <td>
                     <input
+                      readonly={store.readonly}
                       class="cell"
                       aria-label="Name"
                       value={field.name}
@@ -54,6 +55,7 @@
                   </td>
                   <td>
                     <input
+                      readonly={store.readonly}
                       class="cell"
                       aria-label="Typ"
                       value={field.type}
@@ -62,6 +64,7 @@
                   </td>
                   <td>
                     <input
+                      readonly={store.readonly}
                       class="cell"
                       aria-label="Regel"
                       placeholder="z. B. eindeutig"
@@ -77,11 +80,13 @@
                     {/each}
                   </td>
                   <td>
-                    <button
-                      class="button quiet"
-                      aria-label="{field.name || field.id} entfernen"
-                      onclick={() => store.change(removeItems(design, [field.id]))}>Entfernen</button
-                    >
+                    {#if !store.readonly}
+                      <button
+                        class="button quiet"
+                        aria-label="{field.name || field.id} entfernen"
+                        onclick={() => store.change(removeItems(design, [field.id]))}>Entfernen</button
+                      >
+                    {/if}
                   </td>
                 </tr>
               {/each}
@@ -89,11 +94,13 @@
           </table>
         </div>
       {/if}
-      <div class="actions">
-        <button class="button" onclick={() => store.change(addField(design, entity.id)[0])}
-          >Feld hinzufügen</button
-        >
-      </div>
+      {#if !store.readonly}
+        <div class="actions">
+          <button class="button" onclick={() => store.change(addField(design, entity.id)[0])}
+            >Feld hinzufügen</button
+          >
+        </div>
+      {/if}
     </section>
   {/if}
 </div>

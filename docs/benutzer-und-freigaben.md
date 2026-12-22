@@ -1,0 +1,30 @@
+# Benutzer und Freigaben
+
+## Konten
+
+Konten legt ein Admin auf der Seite „Benutzer“ an. Eine offene Registrierung gibt es nicht. Beim Anlegen entsteht ein Link, mit dem die Person ihr Passwort wählt. Er gilt sieben Tage und nur einmal. Die App verschickt keine E-Mails, der Admin gibt den Link selbst weiter. Auf demselben Weg bekommt jemand ein neues Passwort.
+
+Ein gesperrtes Konto kann sich nicht mehr anmelden. Entwürfe, Freigaben und öffentliche Links dieser Person bleiben erhalten. Das eigene Konto kann ein Admin weder sperren noch herabstufen, damit immer ein Admin übrig bleibt.
+
+Das erste Konto heißt `admin` und bekommt beim Start das Passwort aus `APP_PASSWORD`. Danach zählt nur noch das Passwort in der Datenbank. Hat kein Admin mehr Zugang, setzt `update users set password_hash = null where is_admin` in der Datenbank zusammen mit einem Neustart das älteste Admin-Konto wieder auf `APP_PASSWORD`.
+
+## Rechte an einem Entwurf
+
+Jeder Entwurf gehört der Person, die ihn angelegt oder importiert hat. Admins sehen fremde Entwürfe nicht.
+
+| | Lesen | Ändern | Teilen und öffentlicher Link | Löschen |
+| --- | --- | --- | --- | --- |
+| Nur lesen | ja | | | |
+| Bearbeiten | ja | ja | | |
+| Verwalten | ja | ja | ja | |
+| Besitzer | ja | ja | ja | ja |
+
+Der Server prüft diese Rechte bei jeder Anfrage. Wer keinen Zugriff hat, bekommt dieselbe Antwort wie bei einem Entwurf, den es nicht gibt.
+
+## Öffentlicher Link
+
+Mit dem Link kann jeder den Entwurf ohne Konto lesen. Abgeschaltete Links bleiben ungültig, ein neuer hat eine andere Adresse. Bei importierten Entwürfen fehlen in der öffentlichen Ansicht die Adresse des Repositories und die Dateipfade, weil das Repository privat sein kann.
+
+## Import mit `GITHUB_TOKEN`
+
+Das Token gehört dem Betreiber der App. Deshalb nutzen es nur Importe von Admins. Alle anderen können öffentliche Repositories importieren.

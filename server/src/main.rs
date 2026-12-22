@@ -5,13 +5,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::{Context, bail};
-use server::{AppState, router};
+use anyhow::Context;
+use server::{AppState, ensure_admin_password, router};
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use tokio::{net::TcpListener, signal, time::sleep};
 use tracing_subscriber::EnvFilter;
 
-const MIN_PASSWORD_CHARS: usize = 12;
 const DATABASE_WAIT: Duration = Duration::from_secs(60);
 
 #[tokio::main]
@@ -21,10 +20,6 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let database_url = env::var("DATABASE_URL").context("DATABASE_URL is not set")?;
-    let password = env::var("APP_PASSWORD").context("APP_PASSWORD is not set")?;
-    if password.chars().count() < MIN_PASSWORD_CHARS {
-        bail!("APP_PASSWORD needs at least {MIN_PASSWORD_CHARS} characters");
-    }
     let port = match env::var("PORT") {
         Ok(port) => port.parse().context("PORT is not a valid port")?,
         Err(_) => 8080,
@@ -39,9 +34,10 @@ async fn main() -> anyhow::Result<()> {
         .context("DATABASE_URL is not valid")?;
     wait_for_database(&pool).await?;
     sqlx::migrate!().run(&pool).await?;
+    ensure_admin_password(&pool, env::var("APP_PASSWORD").ok().as_deref()).await?;
 
-    let state = AppState::new(pool, &password, secure_cookies)
-        .with_github_token(env::var("GITHUB_TOKEN").ok());
+    let state =
+        AppState::new(pool, secure_cookies).with_github_token(env::var("GITHUB_TOKEN").ok());
     let app = router(state, &web_dir);
     let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).await?;
     tracing::info!("listening on port {port}");

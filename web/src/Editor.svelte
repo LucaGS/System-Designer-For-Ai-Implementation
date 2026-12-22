@@ -29,8 +29,16 @@
   import Inspector from './Inspector.svelte';
   import KindIcon from './KindIcon.svelte';
   import Login from './Login.svelte';
+  import ShareDialog from './ShareDialog.svelte';
 
-  let { stored, onclose }: { stored: StoredDesign; onclose: () => void } = $props();
+  let {
+    stored,
+    onclose,
+  }: {
+    stored: StoredDesign;
+    /** Missing for visitors with a public link, who have no list to go back to. */
+    onclose?: () => void;
+  } = $props();
 
   const SAVE_TEXTS: Record<SaveState, string> = {
     saved: 'Gespeichert',
@@ -38,11 +46,15 @@
     failed: 'Nicht gespeichert, neuer Versuch folgt',
     conflict: 'Nicht gespeichert',
     'signed-out': 'Nicht gespeichert',
+    'no-access': 'Nicht gespeichert',
   };
 
   // The parent creates a new editor for every design it opens.
   // svelte-ignore state_referenced_locally
   const store = new DesignStore(stored);
+  // svelte-ignore state_referenced_locally
+  const mayShare = stored.access === 'owner' || stored.access === 'manager';
+  let sharing = $state(false);
   let canvas = $state<Canvas>();
   let selection = $state.raw<string[]>([]);
 
@@ -69,6 +81,7 @@
 
   /** Existing elements that can be used here, with what a click on them does. */
   const offer = $derived.by((): { title: string; elements: Element[]; use: (id: string) => void } => {
+    if (store.readonly) return { title: '', elements: [], use: () => {} };
     if (view) {
       const shown = new Set(view.nodes.map((node) => node.element));
       return {
@@ -88,7 +101,7 @@
       use: (id) => canvas?.pull(id),
     };
   });
-  const kinds = $derived(addableKinds(design, place));
+  const kinds = $derived(store.readonly ? [] : addableKinds(design, place));
   const homeless = $derived(
     view ? [] : design.elements.filter(({ kind, parent }) => !parent && (kind === 'entity' || kind === 'module')),
   );
@@ -115,7 +128,7 @@
 
   /** Puts an element without a place into what is open, or opens it where that is not possible. */
   function settle(element: Element) {
-    if (opened && canContain(opened.kind, element.kind)) {
+    if (!store.readonly && opened && canContain(opened.kind, element.kind)) {
       store.change(updateElement(design, element.id, { parent: opened.id }));
     } else if (canOpen(design, element.id)) go(element.id);
   }
@@ -129,7 +142,7 @@
   async function close() {
     await store.flush();
     if (store.saveState === 'saved' || confirm(`${store.saveError} Ohne Speichern verlassen?`)) {
-      onclose();
+      onclose?.();
     }
   }
 
@@ -157,7 +170,9 @@
 
 <div class="editor">
   <header>
-    <button class="button quiet" onclick={close}>Alle Entwürfe</button>
+    {#if onclose}
+      <button class="button quiet" onclick={close}>Alle Entwürfe</button>
+    {/if}
     <nav class="path" aria-label="Ebenen">
       <ol>
         {#each path as id (id)}
@@ -177,23 +192,41 @@
           onclick={() => go(item.id)}>{item.name || 'Ohne Namen'}</button
         >
       {/each}
-      <button class="view" onclick={createView}>Neue Ansicht</button>
+      {#if !store.readonly}
+        <button class="view" onclick={createView}>Neue Ansicht</button>
+      {/if}
     </nav>
-    <span
-      class={['save', { error: store.saveState !== 'saved' && store.saveError }]}
-      role="status"
-    >
-      {SAVE_TEXTS[store.saveState]}
-    </span>
-    <button class="button" onclick={() => store.undo()} disabled={!store.canUndo}>Rückgängig</button>
-    <button class="button" onclick={() => store.redo()} disabled={!store.canRedo}>Wiederholen</button>
+    {#if store.readonly}
+      <span class="save">Nur lesen</span>
+    {:else}
+      <span
+        class={['save', { error: store.saveState !== 'saved' && store.saveError }]}
+        role="status"
+      >
+        {SAVE_TEXTS[store.saveState]}
+      </span>
+      <button class="button" onclick={() => store.undo()} disabled={!store.canUndo}>Rückgängig</button>
+      <button class="button" onclick={() => store.redo()} disabled={!store.canRedo}>Wiederholen</button>
+    {/if}
+    {#if mayShare}
+      <button class="button" onclick={() => (sharing = true)}>Teilen</button>
+    {/if}
   </header>
 
   {#if store.saveState === 'conflict'}
     <div class="notice" role="alert">
-      <p>Dieser Entwurf wurde in einem anderen Fenster geändert. Welche Fassung soll gelten?</p>
+      <p>Dieser Entwurf wurde inzwischen in einem anderen Fenster oder von jemand anderem geändert. Welche Fassung soll gelten?</p>
       <button class="button" onclick={() => location.reload()}>Andere Fassung laden</button>
       <button class="button" onclick={() => store.overwrite()}>Diese Fassung speichern</button>
+    </div>
+  {/if}
+
+  {#if store.saveState === 'no-access'}
+    <div class="notice" role="alert">
+      <p>
+        Du darfst diesen Entwurf nicht mehr bearbeiten, oder er wurde gelöscht. Deine letzten
+        Änderungen sind nicht gespeichert.
+      </p>
     </div>
   {/if}
 
@@ -250,8 +283,12 @@
       {/key}
       {#if (view ? view.nodes : sceneAt(design, place).inside).length === 0}
         <p class="empty">
-          Klicke links auf einen Baustein oder ziehe ihn hierher. Verbinde zwei Bausteine, indem du
-          am Rand des einen beginnst und zum anderen ziehst.
+          {#if store.readonly}
+            Hier ist noch nichts eingezeichnet.
+          {:else}
+            Klicke links auf einen Baustein oder ziehe ihn hierher. Verbinde zwei Bausteine, indem du
+            am Rand des einen beginnst und zum anderen ziehst.
+          {/if}
         </p>
       {/if}
     {/if}
@@ -260,6 +297,8 @@
   <aside class="inspector">
     <Inspector {store} {view} {place} selection={inspected} onopen={go} />
   </aside>
+
+  {#if sharing}<ShareDialog id={store.id} onclose={() => (sharing = false)} />{/if}
 
   {#if store.saveState === 'signed-out'}
     <div class="overlay" role="dialog" aria-modal="true" aria-label="Erneut anmelden">

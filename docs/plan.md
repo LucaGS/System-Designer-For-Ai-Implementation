@@ -21,10 +21,10 @@ Dazu kommt der [Import aus einem GitHub-Repository](github-import.md), damit man
 | Datenbank | Postgres | Trägt auch eine spätere Veröffentlichung mit vielen Nutzern |
 | Betrieb | Railway, ein App-Dienst und ein Postgres-Dienst | Der Rust-Server liefert das gebaute Frontend mit aus |
 
-Ein Entwurf wird als ein JSONB-Dokument gespeichert. Die Tabelle hat von Anfang an eine Besitzer-Spalte, damit Benutzerkonten später ohne Umbau der Daten möglich sind.
+Ein Entwurf wird als ein JSONB-Dokument gespeichert. Jeder Entwurf gehört einem Konto und lässt sich mit anderen teilen, siehe [Benutzer und Freigaben](benutzer-und-freigaben.md).
 
 Svelte Flow reicht für große Entwürfe aus. In einem Test mit 1.000 Elementen und rund 1.900 Verbindungen, gemessen in einem Browser ohne Grafikkarte, lief der Editor herangezoomt mit 60 Bildern pro Sekunde und mit allen Elementen im Bild mit 33 bis 40. Eine eigene Darstellung per Canvas oder WebGL ist deshalb nicht nötig. Der Test lässt sich mit `npm run bench` wiederholen.
 
 ## Nicht in der ersten Version
 
-Benutzerkonten, gemeinsames Bearbeiten und das direkte Starten von Claude Code aus der App.
+Gleichzeitiges Bearbeiten in Echtzeit und das direkte Starten von Claude Code aus der App.
