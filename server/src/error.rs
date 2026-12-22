@@ -7,7 +7,16 @@ use serde_json::json;
 
 pub enum ApiError {
     Unauthorized,
+    Forbidden,
+    WrongLogin,
     WrongPassword,
+    PasswordLength,
+    LinkExpired,
+    InvalidName,
+    NameTaken,
+    OwnAccount,
+    UnknownUser,
+    AlreadyOwner,
     TooManyAttempts,
     NotFound,
     Conflict,
@@ -30,10 +39,55 @@ impl IntoResponse for ApiError {
                 "unauthorized",
                 "Melde dich an, um weiterzuarbeiten.".into(),
             ),
+            Self::Forbidden => (
+                StatusCode::FORBIDDEN,
+                "forbidden",
+                "Dafür fehlt dir die Berechtigung.".into(),
+            ),
+            Self::WrongLogin => (
+                StatusCode::UNAUTHORIZED,
+                "wrong_login",
+                "Name oder Passwort stimmt nicht.".into(),
+            ),
             Self::WrongPassword => (
                 StatusCode::UNAUTHORIZED,
                 "wrong_password",
                 "Das Passwort stimmt nicht.".into(),
+            ),
+            Self::PasswordLength => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "password_length",
+                "Das Passwort braucht 12 bis 200 Zeichen.".into(),
+            ),
+            Self::LinkExpired => (
+                StatusCode::NOT_FOUND,
+                "link_expired",
+                "Dieser Link ist abgelaufen oder wurde schon benutzt. Bitte um einen neuen.".into(),
+            ),
+            Self::InvalidName => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid_name",
+                "Der Name braucht 1 bis 40 Zeichen.".into(),
+            ),
+            Self::NameTaken => (
+                StatusCode::CONFLICT,
+                "name_taken",
+                "Diesen Namen gibt es schon.".into(),
+            ),
+            Self::OwnAccount => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "own_account",
+                "Das geht nicht mit deinem eigenen Konto.".into(),
+            ),
+            Self::UnknownUser => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "unknown_user",
+                "Es gibt kein Konto mit diesem Namen.".into(),
+            ),
+            Self::AlreadyOwner => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "already_owner",
+                "Dieser Person gehört der Entwurf bereits.".into(),
             ),
             Self::TooManyAttempts => (
                 StatusCode::TOO_MANY_REQUESTS,

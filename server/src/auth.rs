@@ -1,87 +1,106 @@
-use std::{
-    sync::Mutex,
-    time::{Duration, Instant},
-};
-
 use axum::{
-    Json,
-    extract::{Request, State},
+    Extension, Json,
+    extract::{Path, Request, State},
     http::{HeaderMap, StatusCode, header},
     middleware::Next,
     response::{IntoResponse, Response},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use subtle::ConstantTimeEq;
+use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use crate::{AppState, error::ApiError};
+use crate::{AppState, error::ApiError, password, users};
 
 const COOKIE: &str = "session";
 const SESSION_DAYS: i32 = 30;
-const MAX_FAILURES: u32 = 10;
-const FAILURE_WINDOW: Duration = Duration::from_secs(60);
 
 /// The signed-in user, available to every handler behind `require_session`.
-#[derive(Clone, Copy)]
-pub struct UserId(pub Uuid);
-
-/// Compares passwords and slows down guessing. The limit is global because there is one password.
-pub struct PasswordCheck {
-    hash: [u8; 32],
-    failures: Mutex<(Instant, u32)>,
-}
-
-impl PasswordCheck {
-    pub fn new(password: &str) -> Self {
-        Self {
-            hash: sha256(password),
-            failures: Mutex::new((Instant::now(), 0)),
-        }
-    }
-
-    fn verify(&self, candidate: &str) -> Result<(), ApiError> {
-        let mut failures = self.failures.lock().unwrap_or_else(|e| e.into_inner());
-        if failures.0.elapsed() >= FAILURE_WINDOW {
-            *failures = (Instant::now(), 0);
-        }
-        if failures.1 >= MAX_FAILURES {
-            return Err(ApiError::TooManyAttempts);
-        }
-        if sha256(candidate).ct_eq(&self.hash).into() {
-            return Ok(());
-        }
-        failures.1 += 1;
-        Err(ApiError::WrongPassword)
-    }
+#[derive(Clone, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct User {
+    pub id: Uuid,
+    pub name: String,
+    pub is_admin: bool,
 }
 
 #[derive(Deserialize)]
 pub struct Login {
+    name: String,
     password: String,
+}
+
+#[derive(Deserialize)]
+pub struct Rename {
+    name: String,
+}
+
+#[derive(Deserialize)]
+pub struct ChangePassword {
+    current: String,
+    new: String,
+}
+
+#[derive(Deserialize)]
+pub struct ChoosePassword {
+    password: String,
+}
+
+#[derive(Serialize)]
+pub struct Invited {
+    name: String,
+}
+
+/// Gives the first administrator a password. Without one, nobody could sign in to create accounts.
+pub async fn ensure_admin_password(
+    pool: &PgPool,
+    initial_password: Option<&str>,
+) -> anyhow::Result<()> {
+    let exists: bool = sqlx::query_scalar(
+        "select exists (select 1 from users where is_admin and password_hash is not null)",
+    )
+    .fetch_one(pool)
+    .await?;
+    if exists {
+        return Ok(());
+    }
+    let password = initial_password
+        .filter(|password| password::check_length(password).is_ok())
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "APP_PASSWORD needs 12 to 200 characters until the admin has a password"
+            )
+        })?;
+    sqlx::query(
+        "update users set password_hash = $1
+         where id = (select id from users where is_admin order by created_at limit 1)",
+    )
+    .bind(password::hash_blocking(password))
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 pub async fn login(
     State(state): State<AppState>,
     Json(login): Json<Login>,
 ) -> Result<Response, ApiError> {
-    state.password.verify(&login.password)?;
-
-    let token = hex(&rand::random::<[u8; 32]>());
-    sqlx::query("delete from sessions where expires_at < now()")
-        .execute(&state.pool)
-        .await?;
-    sqlx::query(
-        "insert into sessions (token_hash, user_id, expires_at)
-         select $1, id, now() + make_interval(days => $2) from users where name = 'owner'",
+    let name = users::clean_name(&login.name).map_err(|_| ApiError::WrongLogin)?;
+    let account: Option<(Uuid, Option<String>)> = sqlx::query_as(
+        "select id, password_hash from users where lower(name) = lower($1) and not disabled",
     )
-    .bind(sha256(&token).as_slice())
-    .bind(SESSION_DAYS)
-    .execute(&state.pool)
+    .bind(name)
+    .fetch_optional(&state.pool)
     .await?;
-
-    let max_age = i64::from(SESSION_DAYS) * 24 * 60 * 60;
-    Ok(with_cookie(&state, &token, max_age))
+    let (id, hash) = account.unzip();
+    let correct = state
+        .passwords
+        .verify(name, login.password, hash.flatten())
+        .await?;
+    match id {
+        Some(id) if correct => start_session(&state, id).await,
+        _ => Err(ApiError::WrongLogin),
+    }
 }
 
 pub async fn logout(
@@ -97,21 +116,162 @@ pub async fn logout(
     Ok(with_cookie(&state, "", 0))
 }
 
+pub async fn session(Extension(user): Extension<User>) -> Json<User> {
+    Json(user)
+}
+
+pub async fn rename(
+    State(state): State<AppState>,
+    Extension(user): Extension<User>,
+    Json(body): Json<Rename>,
+) -> Result<StatusCode, ApiError> {
+    sqlx::query("update users set name = $2 where id = $1")
+        .bind(user.id)
+        .bind(users::clean_name(&body.name)?)
+        .execute(&state.pool)
+        .await
+        .map_err(users::name_taken)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Changes the password and signs out all other devices.
+pub async fn change_password(
+    State(state): State<AppState>,
+    Extension(user): Extension<User>,
+    headers: HeaderMap,
+    Json(body): Json<ChangePassword>,
+) -> Result<StatusCode, ApiError> {
+    password::check_length(&body.new)?;
+    let hash = sqlx::query_scalar("select password_hash from users where id = $1")
+        .bind(user.id)
+        .fetch_one(&state.pool)
+        .await?;
+    if !state
+        .passwords
+        .verify(&user.name, body.current, hash)
+        .await?
+    {
+        return Err(ApiError::WrongPassword);
+    }
+    let hash = state.passwords.hash(body.new).await;
+    let current_session = session_token(&headers).map(sha256).unwrap_or_default();
+
+    let mut transaction = state.pool.begin().await?;
+    sqlx::query("update users set password_hash = $2 where id = $1")
+        .bind(user.id)
+        .bind(hash)
+        .execute(&mut *transaction)
+        .await?;
+    sqlx::query("delete from sessions where user_id = $1 and token_hash <> $2")
+        .bind(user.id)
+        .bind(current_session.as_slice())
+        .execute(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Shows for whom a password link is.
+pub async fn read_password_link(
+    State(state): State<AppState>,
+    Path(token): Path<String>,
+) -> Result<Json<Invited>, ApiError> {
+    let name = invited_name(&state, &token).await?;
+    Ok(Json(Invited { name }))
+}
+
+async fn invited_name(state: &AppState, token: &str) -> Result<String, ApiError> {
+    sqlx::query_scalar(
+        "select name from password_links join users on users.id = user_id
+         where token_hash = $1 and expires_at > now() and not disabled",
+    )
+    .bind(sha256(token).as_slice())
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(ApiError::LinkExpired)
+}
+
+/// Sets the password with a link from an administrator and signs in.
+pub async fn use_password_link(
+    State(state): State<AppState>,
+    Path(token): Path<String>,
+    Json(body): Json<ChoosePassword>,
+) -> Result<Response, ApiError> {
+    password::check_length(&body.password)?;
+    // Unknown links must not cost the server a hash.
+    invited_name(&state, &token).await?;
+    let hash = state.passwords.hash(body.password).await;
+
+    let mut transaction = state.pool.begin().await?;
+    let user_id: Uuid = sqlx::query_scalar(
+        "delete from password_links using users
+         where token_hash = $1 and expires_at > now() and users.id = user_id and not disabled
+         returning user_id",
+    )
+    .bind(sha256(&token).as_slice())
+    .fetch_optional(&mut *transaction)
+    .await?
+    .ok_or(ApiError::LinkExpired)?;
+    sqlx::query("update users set password_hash = $2 where id = $1")
+        .bind(user_id)
+        .bind(hash)
+        .execute(&mut *transaction)
+        .await?;
+    sqlx::query("delete from sessions where user_id = $1")
+        .bind(user_id)
+        .execute(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
+    start_session(&state, user_id).await
+}
+
 pub async fn require_session(
     State(state): State<AppState>,
     mut request: Request,
     next: Next,
 ) -> Result<Response, ApiError> {
     let token = session_token(request.headers()).ok_or(ApiError::Unauthorized)?;
-    let user_id = sqlx::query_scalar(
-        "select user_id from sessions where token_hash = $1 and expires_at > now()",
+    let user: User = sqlx::query_as(
+        "select users.id, name, is_admin from sessions join users on users.id = user_id
+         where token_hash = $1 and expires_at > now() and not disabled",
     )
     .bind(sha256(token).as_slice())
     .fetch_optional(&state.pool)
     .await?
     .ok_or(ApiError::Unauthorized)?;
-    request.extensions_mut().insert(UserId(user_id));
+    request.extensions_mut().insert(user);
     Ok(next.run(request).await)
+}
+
+/// Has to run after `require_session`.
+pub async fn require_admin(
+    Extension(user): Extension<User>,
+    request: Request,
+    next: Next,
+) -> Result<Response, ApiError> {
+    if !user.is_admin {
+        return Err(ApiError::Forbidden);
+    }
+    Ok(next.run(request).await)
+}
+
+async fn start_session(state: &AppState, user_id: Uuid) -> Result<Response, ApiError> {
+    let token = random_token();
+    sqlx::query("delete from sessions where expires_at < now()")
+        .execute(&state.pool)
+        .await?;
+    sqlx::query(
+        "insert into sessions (token_hash, user_id, expires_at)
+         values ($1, $2, now() + make_interval(days => $3))",
+    )
+    .bind(sha256(&token).as_slice())
+    .bind(user_id)
+    .bind(SESSION_DAYS)
+    .execute(&state.pool)
+    .await?;
+
+    let max_age = i64::from(SESSION_DAYS) * 24 * 60 * 60;
+    Ok(with_cookie(state, &token, max_age))
 }
 
 fn with_cookie(state: &AppState, value: &str, max_age: i64) -> Response {
@@ -131,10 +291,11 @@ fn session_token(headers: &HeaderMap) -> Option<&str> {
         .find_map(|(name, value)| (name == COOKIE).then_some(value))
 }
 
-fn sha256(text: &str) -> [u8; 32] {
-    Sha256::digest(text.as_bytes()).into()
+pub fn random_token() -> String {
+    let bytes = rand::random::<[u8; 32]>();
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+pub fn sha256(text: &str) -> [u8; 32] {
+    Sha256::digest(text.as_bytes()).into()
 }

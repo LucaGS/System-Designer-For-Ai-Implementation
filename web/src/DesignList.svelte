@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, type Summary } from './lib/api';
+  import { ROLE_NAMES, api, type Me, type Summary } from './lib/api';
   import { emptyDesign, type Design } from './lib/model';
 
-  let { onsignout }: { onsignout: () => void } = $props();
+  let { me, onsignout }: { me: Me; onsignout: () => void } = $props();
 
   let designs = $state.raw<Summary[]>();
   let name = $state('');
@@ -65,6 +65,19 @@
     });
   }
 
+  function leave(design: Summary) {
+    if (!confirm(`„${design.name}“ aus deiner Liste entfernen? Du hast dann keinen Zugriff mehr.`)) return;
+    void attempt(async () => {
+      await api.unshare(design.id, me.id);
+      await load();
+    });
+  }
+
+  const describe = ({ access, owner, public: isPublic }: Summary) =>
+    [access !== 'owner' && `Von ${owner}, ${ROLE_NAMES[access]}`, isPublic && 'Öffentlicher Link']
+      .filter(Boolean)
+      .join(', ');
+
   function signOut() {
     void attempt(async () => {
       await api.logout();
@@ -75,10 +88,14 @@
   onMount(load);
 </script>
 
-<main>
+<main class="page">
   <header>
     <h1>Entwürfe</h1>
-    <button class="button quiet" onclick={signOut}>Abmelden</button>
+    <nav aria-label="Konto">
+      {#if me.isAdmin}<a href="#users">Benutzer</a>{/if}
+      <a href="#account">{me.name}</a>
+      <button class="button quiet" onclick={signOut}>Abmelden</button>
+    </nav>
   </header>
 
   <form onsubmit={submit}>
@@ -127,13 +144,24 @@
     <ul>
       {#each designs as design (design.id)}
         <li>
-          <a href="#{design.id}">{design.name || 'Ohne Namen'}</a>
+          <div>
+            <a href="#{design.id}">{design.name || 'Ohne Namen'}</a>
+            {#if describe(design)}<span>{describe(design)}</span>{/if}
+          </div>
           <time datetime={design.updatedAt}>{dateFormat.format(new Date(design.updatedAt))}</time>
-          <button
-            class="button quiet"
-            onclick={() => remove(design)}
-            aria-label="{design.name} löschen">Löschen</button
-          >
+          {#if design.access === 'owner'}
+            <button
+              class="button quiet"
+              onclick={() => remove(design)}
+              aria-label="{design.name} löschen">Löschen</button
+            >
+          {:else}
+            <button
+              class="button quiet"
+              onclick={() => leave(design)}
+              aria-label="{design.name} aus der Liste entfernen">Entfernen</button
+            >
+          {/if}
         </li>
       {/each}
     </ul>
@@ -141,29 +169,10 @@
 </main>
 
 <style>
-  main {
-    display: grid;
-    gap: 1.5rem;
-    max-width: 44rem;
-    margin: 0 auto;
-    padding: 3rem 1rem;
-  }
-
-  header,
   form,
   li {
     display: flex;
     gap: 0.75rem;
-  }
-
-  header {
-    align-items: baseline;
-    justify-content: space-between;
-  }
-
-  h1 {
-    font-size: 2rem;
-    line-height: 1.2;
   }
 
   form {
@@ -186,10 +195,26 @@
     border-top: 1px solid var(--line);
   }
 
-  li a {
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.75rem;
+  }
+
+  nav a {
+    color: inherit;
+  }
+
+  li div {
+    display: grid;
     flex: 1;
+    justify-items: start;
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+
+  li a {
     color: inherit;
     font-weight: 600;
   }
@@ -217,6 +242,7 @@
     overflow-wrap: anywhere;
   }
 
+  li span,
   time {
     font-size: 0.875rem;
     color: var(--ink-soft);

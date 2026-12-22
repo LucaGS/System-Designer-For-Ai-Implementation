@@ -59,7 +59,7 @@
   $effect.pre(() => {
     const current = scene;
     untrack(() => {
-      nodes = toNodes(current, nodes);
+      nodes = toNodes(current, nodes, store.readonly);
       edges = toEdges(store.design, current, edges);
     });
   });
@@ -174,7 +174,7 @@
     fitView
     fitViewOptions={{ maxZoom: 1, padding: '10%' }}
     minZoom={0.05}
-    deleteKey={['Backspace', 'Delete']}
+    deleteKey={store.readonly ? null : ['Backspace', 'Delete']}
     isValidConnection={({ source, target }) => source !== target}
     onbeforeconnect={connect}
     onnodedragstop={finishDrag}

@@ -13,7 +13,12 @@ use sqlx::{FromRow, types::Json as Jsonb};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::{AppState, auth::UserId, error::ApiError};
+use crate::{
+    AppState,
+    auth::User,
+    error::ApiError,
+    sharing::{self, Access},
+};
 
 #[derive(Serialize, FromRow)]
 #[serde(rename_all = "camelCase")]
@@ -22,13 +27,18 @@ pub struct Summary {
     name: String,
     #[serde(with = "time::serde::rfc3339")]
     updated_at: OffsetDateTime,
+    owner: String,
+    access: Access,
+    /// Whether there is a public link.
+    public: bool,
 }
 
-#[derive(Serialize, FromRow)]
+#[derive(Serialize)]
 pub struct Design {
     id: Uuid,
     version: i64,
     document: Jsonb<Value>,
+    access: Access,
 }
 
 #[derive(Deserialize)]
@@ -63,13 +73,18 @@ pub struct Saved {
 
 pub async fn list(
     State(state): State<AppState>,
-    Extension(UserId(owner)): Extension<UserId>,
+    Extension(user): Extension<User>,
 ) -> Result<Json<Vec<Summary>>, ApiError> {
     let designs = sqlx::query_as(
-        "select id, document #>> '{project,name}' as name, updated_at
-         from designs where owner_id = $1 order by updated_at desc",
+        "select designs.id, document #>> '{project,name}' as name, updated_at, users.name as owner,
+                coalesce(role, 'owner') as access, public_token is not null as public
+         from designs
+         join users on users.id = owner_id
+         left join shares on design_id = designs.id and user_id = $1
+         where owner_id = $1 or user_id = $1
+         order by updated_at desc",
     )
-    .bind(owner)
+    .bind(user.id)
     .fetch_all(&state.pool)
     .await?;
     Ok(Json(designs))
@@ -77,22 +92,23 @@ pub async fn list(
 
 pub async fn create(
     State(state): State<AppState>,
-    Extension(UserId(owner)): Extension<UserId>,
+    Extension(user): Extension<User>,
     Json(body): Json<Create>,
 ) -> Result<(StatusCode, Json<Saved>), ApiError> {
-    let saved = insert(&state, owner, body.document).await?;
+    let saved = insert(&state, user.id, body.document).await?;
     Ok((StatusCode::CREATED, Json(saved)))
 }
 
 /// Creates a design from a GitHub repository.
 pub async fn import(
     State(state): State<AppState>,
-    Extension(UserId(owner)): Extension<UserId>,
+    Extension(user): Extension<User>,
     Json(body): Json<Import>,
 ) -> Result<(StatusCode, Json<Imported>), ApiError> {
     let reference = RepoRef::parse(&body.url).map_err(ApiError::Import)?;
     let permit = state.imports.clone().acquire_owned().await;
-    let token = state.github_token.clone();
+    // The token can read private repositories of whoever runs the app.
+    let token = state.github_token.clone().filter(|_| user.is_admin);
     let result = tokio::task::spawn_blocking(move || {
         // Held by the task itself: it keeps running when the client disconnects.
         let _permit = permit;
@@ -104,7 +120,7 @@ pub async fn import(
     .map_err(ApiError::Import)?;
 
     let document = serde_json::to_value(result.design).expect("a design is valid JSON");
-    let saved = insert(&state, owner, document).await?;
+    let saved = insert(&state, user.id, document).await?;
     let imported = Imported {
         id: saved.id,
         warnings: result.warnings,
@@ -126,65 +142,54 @@ async fn insert(state: &AppState, owner: Uuid, document: Value) -> Result<Saved,
 
 pub async fn read(
     State(state): State<AppState>,
-    Extension(UserId(owner)): Extension<UserId>,
+    Extension(user): Extension<User>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Design>, ApiError> {
-    sqlx::query_as("select id, version, document from designs where id = $1 and owner_id = $2")
+    let access = sharing::require(&state, &user, id, Access::Viewer).await?;
+    let (version, document) = sqlx::query_as("select version, document from designs where id = $1")
         .bind(id)
-        .bind(owner)
         .fetch_optional(&state.pool)
         .await?
-        .map(Json)
-        .ok_or(ApiError::NotFound)
+        .ok_or(ApiError::NotFound)?;
+    Ok(Json(Design {
+        id,
+        version,
+        document,
+        access,
+    }))
 }
 
 pub async fn update(
     State(state): State<AppState>,
-    Extension(UserId(owner)): Extension<UserId>,
+    Extension(user): Extension<User>,
     Path(id): Path<Uuid>,
     Json(body): Json<Update>,
 ) -> Result<Json<Saved>, ApiError> {
+    sharing::require(&state, &user, id, Access::Editor).await?;
     validate(&state, &body.document)?;
     let version = sqlx::query_scalar(
-        "update designs set document = $4, version = version + 1, updated_at = now()
-         where id = $1 and owner_id = $2 and version = $3 returning version",
+        "update designs set document = $3, version = version + 1, updated_at = now()
+         where id = $1 and version = $2 returning version",
     )
     .bind(id)
-    .bind(owner)
     .bind(body.version)
     .bind(Jsonb(body.document))
     .fetch_optional(&state.pool)
-    .await?;
-    if let Some(version) = version {
-        return Ok(Json(Saved { id, version }));
-    }
-
-    let exists: bool =
-        sqlx::query_scalar("select exists (select 1 from designs where id = $1 and owner_id = $2)")
-            .bind(id)
-            .bind(owner)
-            .fetch_one(&state.pool)
-            .await?;
-    Err(if exists {
-        ApiError::Conflict
-    } else {
-        ApiError::NotFound
-    })
+    .await?
+    .ok_or(ApiError::Conflict)?;
+    Ok(Json(Saved { id, version }))
 }
 
 pub async fn delete(
     State(state): State<AppState>,
-    Extension(UserId(owner)): Extension<UserId>,
+    Extension(user): Extension<User>,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
-    let result = sqlx::query("delete from designs where id = $1 and owner_id = $2")
+    sharing::require(&state, &user, id, Access::Owner).await?;
+    sqlx::query("delete from designs where id = $1")
         .bind(id)
-        .bind(owner)
         .execute(&state.pool)
         .await?;
-    if result.rows_affected() == 0 {
-        return Err(ApiError::NotFound);
-    }
     Ok(StatusCode::NO_CONTENT)
 }
 

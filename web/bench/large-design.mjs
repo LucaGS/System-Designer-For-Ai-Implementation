@@ -50,7 +50,7 @@ function largeDesign() {
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 await page.goto(url);
-await page.request.post(`${url}/api/login`, { data: { password } });
+await page.request.post(`${url}/api/login`, { data: { name: 'admin', password } });
 const created = await page.request.post(`${url}/api/designs`, { data: { document: largeDesign() } });
 const { id } = await created.json();
 

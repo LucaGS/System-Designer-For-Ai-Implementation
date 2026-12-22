@@ -67,6 +67,7 @@
             <tr>
               <td>
                 <input
+                  readonly={store.readonly}
                   class="cell"
                   aria-label="Name"
                   value={param.name}
@@ -75,6 +76,7 @@
               </td>
               <td>
                 <select
+                  disabled={store.readonly}
                   class="cell"
                   aria-label="Gehört zu"
                   value={param.field ?? ''}
@@ -95,12 +97,13 @@
                 <td class="linked">
                   {source.field.rule ?? ''}
                   <button class="link" onclick={() => onopen(source.owner.id)}
-                    >In {source.owner.name || source.owner.id} ändern</button
+                    >In {source.owner.name || source.owner.id} {store.readonly ? 'ansehen' : 'ändern'}</button
                   >
                 </td>
               {:else}
                 <td>
                   <input
+                    readonly={store.readonly}
                     class="cell"
                     aria-label="Typ"
                     value={param.type ?? ''}
@@ -109,6 +112,7 @@
                 </td>
                 <td>
                   <input
+                    readonly={store.readonly}
                     class="cell"
                     aria-label="Regel"
                     value={param.rule ?? ''}
@@ -118,6 +122,7 @@
               {/if}
               <td>
                 <input
+                  disabled={store.readonly}
                   type="checkbox"
                   aria-label="Optional"
                   checked={param.optional ?? false}
@@ -125,11 +130,13 @@
                 />
               </td>
               <td>
-                <button
-                  class="button quiet"
-                  aria-label="{param.name || 'Wert'} entfernen"
-                  onclick={() => setParams(params.filter((_, i) => i !== index))}>Entfernen</button
-                >
+                {#if !store.readonly}
+                  <button
+                    class="button quiet"
+                    aria-label="{param.name || 'Wert'} entfernen"
+                    onclick={() => setParams(params.filter((_, i) => i !== index))}>Entfernen</button
+                  >
+                {/if}
               </td>
             </tr>
           {/each}
@@ -137,17 +144,19 @@
       </table>
     </div>
   {/if}
-  <div class="actions">
-    <button class="button" onclick={() => setParams([...params, { name: '', type: '' }])}
-      >Wert hinzufügen</button
-    >
-    {#if entities.length > 0}
-      <select class="button" aria-label="{title}: Felder übernehmen" onchange={takeOver}>
-        <option value="">Felder übernehmen aus …</option>
-        {#each entities as entity (entity.id)}
-          <option value={entity.id}>{entity.name || entity.id}</option>
-        {/each}
-      </select>
-    {/if}
-  </div>
+  {#if !store.readonly}
+    <div class="actions">
+      <button class="button" onclick={() => setParams([...params, { name: '', type: '' }])}
+        >Wert hinzufügen</button
+      >
+      {#if entities.length > 0}
+        <select class="button" aria-label="{title}: Felder übernehmen" onchange={takeOver}>
+          <option value="">Felder übernehmen aus …</option>
+          {#each entities as entity (entity.id)}
+            <option value={entity.id}>{entity.name || entity.id}</option>
+          {/each}
+        </select>
+      {/if}
+    </div>
+  {/if}
 </section>

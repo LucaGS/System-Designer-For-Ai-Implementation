@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi, type MockInstance } from 'vitest';
-import { ApiError, api } from './api';
+import { ApiError, api, type Access } from './api';
 import { emptyDesign, updateProject } from './model';
 import { DesignStore } from './store.svelte';
 
@@ -7,8 +7,8 @@ const start = emptyDesign('Neu');
 const named = (name: string) => updateProject(start, { name });
 let update: MockInstance<typeof api.update>;
 
-function open() {
-  return new DesignStore({ id: 'a', version: 1, document: start });
+function open(access: Access = 'owner') {
+  return new DesignStore({ id: 'a', version: 1, document: start, access });
 }
 
 beforeEach(() => {
@@ -65,7 +65,7 @@ test('saving is retried when the server cannot be reached', async () => {
 
 test('a conflict stops saving until this window overwrites', async () => {
   update.mockRejectedValueOnce(new ApiError('conflict', 'geändert'));
-  vi.spyOn(api, 'read').mockResolvedValue({ id: 'a', version: 7, document: start });
+  vi.spyOn(api, 'read').mockResolvedValue({ id: 'a', version: 7, document: start, access: 'owner' });
   const store = open();
   store.change(named('A'));
   await vi.runAllTimersAsync();
@@ -77,4 +77,23 @@ test('a conflict stops saving until this window overwrites', async () => {
   await store.overwrite();
   expect(update).toHaveBeenLastCalledWith('a', 7, named('B'));
   expect(store.saveState).toBe('saved');
+});
+
+test('a design that may only be read does not change', async () => {
+  const store = open('viewer');
+  store.change(named('A'));
+  await vi.runAllTimersAsync();
+  expect(store.design).toBe(start);
+  expect(update).not.toHaveBeenCalled();
+});
+
+test('saving stops when access was taken away', async () => {
+  update.mockRejectedValue(new ApiError('forbidden', 'Dafür fehlt dir die Berechtigung.'));
+  const store = open();
+  store.change(named('A'));
+  await vi.runAllTimersAsync();
+  store.change(named('B'));
+  await vi.runAllTimersAsync();
+  expect(store.saveState).toBe('no-access');
+  expect(update).toHaveBeenCalledTimes(1);
 });

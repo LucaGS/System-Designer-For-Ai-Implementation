@@ -8,8 +8,15 @@ export type DiagramNode = CardNode | FrameNode;
 /** More than one relation when lines from deeper levels are summed up in one. */
 export type RelationEdge = Edge<{ relations: Relation[] }>;
 
-/** Builds the nodes of a scene. Unchanged ones stay the same object, so only changes are rendered. */
-export function toNodes({ inside, around, frame }: Scene, previous: DiagramNode[]): DiagramNode[] {
+/**
+ * Builds the nodes of a scene. Unchanged ones stay the same object, so only changes are rendered.
+ * With `locked`, they can only be looked at. It must not change between calls for the same diagram.
+ */
+export function toNodes(
+  { inside, around, frame }: Scene,
+  previous: DiagramNode[],
+  locked = false,
+): DiagramNode[] {
   const old = new Map(previous.map((node) => [node.id, node]));
   const toCard = (card: Placed, faded: boolean): CardNode => {
     const node = old.get(card.id);
@@ -24,9 +31,9 @@ export function toNodes({ inside, around, frame }: Scene, previous: DiagramNode[
       type: 'card',
       position: { x, y },
       data: { card, faded },
-      draggable: !faded,
-      deletable: !faded && card.item.type !== 'system',
-      connectable: card.item.type !== 'operation',
+      draggable: !locked && !faded,
+      deletable: !locked && !faded && card.item.type !== 'system',
+      connectable: !locked && card.item.type !== 'operation',
     };
   };
   return [

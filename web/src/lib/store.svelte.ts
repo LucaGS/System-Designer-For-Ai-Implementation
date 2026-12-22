@@ -6,11 +6,13 @@ const SAVE_DELAY_MS = 800;
 const RETRY_DELAY_MS = 5000;
 const MAX_UNDO_STEPS = 200;
 
-export type SaveState = 'saved' | 'pending' | 'failed' | 'conflict' | 'signed-out';
+export type SaveState = 'saved' | 'pending' | 'failed' | 'conflict' | 'signed-out' | 'no-access';
 
 /** Holds the open design, its undo history and saves it in the background. */
 export class DesignStore {
   readonly id: string;
+  /** Without the right to edit, every change is ignored. */
+  readonly readonly: boolean;
   design = $state.raw() as Design;
   saveState = $state<SaveState>('saved');
   saveError = $state('');
@@ -25,6 +27,7 @@ export class DesignStore {
 
   constructor(stored: StoredDesign) {
     this.id = stored.id;
+    this.readonly = stored.access === 'viewer';
     this.design = upgrade(stored.document);
     this.#version = stored.version;
     this.#savedDesign = this.design;
@@ -40,6 +43,7 @@ export class DesignStore {
 
   /** Changes in a row with the same `mergeKey`, such as typing in one field, are one undo step. */
   change(next: Design, mergeKey?: string) {
+    if (this.readonly) return;
     if (mergeKey === undefined || mergeKey !== this.#lastMergeKey) {
       this.#past = [...this.#past, this.design].slice(-MAX_UNDO_STEPS);
     }
@@ -86,7 +90,7 @@ export class DesignStore {
 
   #show(design: Design) {
     this.design = design;
-    if (this.saveState === 'conflict' || this.saveState === 'signed-out') return;
+    if (['conflict', 'signed-out', 'no-access'].includes(this.saveState)) return;
     this.saveState = 'pending';
     this.#schedule(SAVE_DELAY_MS);
   }
@@ -121,6 +125,7 @@ export class DesignStore {
       this.saveError = (error as Error).message;
       if (code === 'conflict') this.saveState = 'conflict';
       else if (code === 'unauthorized') this.saveState = 'signed-out';
+      else if (code === 'forbidden' || code === 'not_found') this.saveState = 'no-access';
       else {
         this.saveState = 'failed';
         this.#schedule(RETRY_DELAY_MS);

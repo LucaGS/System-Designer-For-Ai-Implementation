@@ -1,6 +1,9 @@
 mod auth;
 mod designs;
 mod error;
+mod password;
+mod sharing;
+mod users;
 
 use std::{path::Path, sync::Arc};
 
@@ -9,7 +12,7 @@ use axum::{
     extract::{DefaultBodyLimit, State},
     http::{HeaderValue, StatusCode, header},
     middleware,
-    routing::{get, post},
+    routing::{delete, get, patch, post, put},
 };
 use jsonschema::Validator;
 use sqlx::PgPool;
@@ -21,8 +24,9 @@ use tower_http::{
     trace::TraceLayer,
 };
 
-use auth::PasswordCheck;
+pub use auth::ensure_admin_password;
 use error::ApiError;
+use password::Passwords;
 
 /// An import can hold up to about 100 MB in memory, so only a few run at once.
 const MAX_IMPORTS: usize = 2;
@@ -31,7 +35,7 @@ const MAX_DOCUMENT_BYTES: usize = 8 * 1024 * 1024;
 #[derive(Clone)]
 pub struct AppState {
     pool: PgPool,
-    password: Arc<PasswordCheck>,
+    passwords: Passwords,
     schema: Arc<Validator>,
     secure_cookies: bool,
     /// Lets imports read private repositories and raises the rate limit of GitHub.
@@ -40,12 +44,12 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(pool: PgPool, password: &str, secure_cookies: bool) -> Self {
+    pub fn new(pool: PgPool, secure_cookies: bool) -> Self {
         let schema = serde_json::from_str(include_str!("../../schema/design.schema.json"))
             .expect("design schema is valid JSON");
         Self {
             pool,
-            password: Arc::new(PasswordCheck::new(password)),
+            passwords: Passwords::new(),
             schema: Arc::new(
                 jsonschema::validator_for(&schema).expect("design schema is a valid JSON Schema"),
             ),
@@ -62,8 +66,20 @@ impl AppState {
 }
 
 pub fn router(state: AppState, web_dir: &Path) -> Router {
+    let admin = Router::new()
+        .route("/users", get(users::list).post(users::create))
+        .route("/users/{id}", patch(users::change))
+        .route(
+            "/users/{id}/password-link",
+            post(users::create_password_link),
+        )
+        .route_layer(middleware::from_fn(auth::require_admin));
+
     let protected = Router::new()
-        .route("/session", get(|| async { StatusCode::NO_CONTENT }))
+        .merge(admin)
+        .route("/session", get(auth::session))
+        .route("/account/name", put(auth::rename))
+        .route("/account/password", put(auth::change_password))
         .route("/designs", get(designs::list).post(designs::create))
         .route("/designs/import", post(designs::import))
         .route(
@@ -71,6 +87,16 @@ pub fn router(state: AppState, web_dir: &Path) -> Router {
             get(designs::read)
                 .put(designs::update)
                 .delete(designs::delete),
+        )
+        .route("/designs/{id}/sharing", get(sharing::read))
+        .route("/designs/{id}/shares", put(sharing::set_share))
+        .route(
+            "/designs/{id}/shares/{user_id}",
+            delete(sharing::remove_share),
+        )
+        .route(
+            "/designs/{id}/public-link",
+            put(sharing::create_public_link).delete(sharing::remove_public_link),
         )
         .layer(DefaultBodyLimit::max(MAX_DOCUMENT_BYTES))
         .route_layer(middleware::from_fn_with_state(
@@ -81,6 +107,11 @@ pub fn router(state: AppState, web_dir: &Path) -> Router {
     let api = Router::new()
         .route("/login", post(auth::login))
         .route("/logout", post(auth::logout))
+        .route(
+            "/password-links/{token}",
+            get(auth::read_password_link).post(auth::use_password_link),
+        )
+        .route("/public/{token}", get(sharing::read_public))
         .merge(protected)
         .fallback(|| async { ApiError::NotFound })
         .layer(cache_control("no-store"));

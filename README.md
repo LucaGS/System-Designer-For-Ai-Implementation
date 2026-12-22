@@ -10,6 +10,7 @@ Web-App, mit der man Software als Diagramm entwirft und den Entwurf als `.md`-Da
 | [docs/entwurfsmodell.md](docs/entwurfsmodell.md) | Woraus ein Entwurf besteht |
 | [schema/design.schema.json](schema/design.schema.json) | Dasselbe als JSON Schema |
 | [docs/github-import.md](docs/github-import.md) | Wie aus einem bestehenden Repository ein Entwurf wird |
+| [docs/benutzer-und-freigaben.md](docs/benutzer-und-freigaben.md) | Konten, Rechte und öffentliche Links |
 | [docs/ausgabeformat.md](docs/ausgabeformat.md) | Welche `.md`-Dateien entstehen und wie sie aufgebaut sind |
 | [docs/beispiel-link-sammlung](docs/beispiel-link-sammlung) | Ein Entwurf und sein von Hand geschriebener Export |
 
@@ -23,13 +24,13 @@ cd server
 DATABASE_URL=postgres://localhost/designer APP_PASSWORD=mindestens-12-zeichen INSECURE_COOKIES=1 cargo run
 ```
 
-Die App läuft dann auf http://localhost:8080. Für die Arbeit am Frontend zusätzlich `npm run dev` in `web/` starten, Vite leitet `/api` an den Server weiter.
+Die App läuft dann auf http://localhost:8080. Melde dich als `admin` mit diesem Passwort an. Für die Arbeit am Frontend zusätzlich `npm run dev` in `web/` starten, Vite leitet `/api` an den Server weiter.
 
 | Variable | Bedeutung |
 | --- | --- |
 | `DATABASE_URL` | Verbindung zu Postgres. Die Tabellen legt der Server beim Start an. |
-| `APP_PASSWORD` | Passwort für die Anmeldung, mindestens 12 Zeichen |
-| `GITHUB_TOKEN` | Optional. Damit lassen sich auch private Repositories importieren. Ein Token mit Lesezugriff auf die gewünschten Repositories genügt. |
+| `APP_PASSWORD` | Erstes Passwort des Kontos `admin`, mindestens 12 Zeichen. Nur nötig, solange kein Admin ein Passwort hat. |
+| `GITHUB_TOKEN` | Optional. Damit können Admins auch private Repositories importieren. Ein Token mit Lesezugriff auf die gewünschten Repositories genügt. |
 | `PORT` | Port des Servers, ohne Angabe 8080 |
 | `WEB_DIR` | Ordner mit dem gebauten Frontend, ohne Angabe `../web/dist` |
 | `INSECURE_COOKIES` | `1` erlaubt die Anmeldung ohne HTTPS, nur für die lokale Entwicklung |

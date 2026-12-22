@@ -105,6 +105,7 @@
     <label class="field">
       Name
       <input
+        readonly={store.readonly}
         value={element.name}
         oninput={(event) => setElement(element.id, { name: event.currentTarget.value }, 'name')}
       />
@@ -113,6 +114,7 @@
       <label class="field">
         Art
         <select
+          disabled={store.readonly}
           value={element.kind}
           onchange={(event) =>
             setElement(element.id, { kind: event.currentTarget.value as ElementKind })}
@@ -124,6 +126,7 @@
       <label class="field">
         {KIND_NAMES[element.kind]} in
         <select
+          disabled={store.readonly}
           value={element.parent ?? ''}
           onchange={(event) =>
             setElement(element.id, { parent: event.currentTarget.value || undefined })}
@@ -138,6 +141,7 @@
     <label class="field">
       Beschreibung
       <textarea
+        readonly={store.readonly}
         value={element.description}
         oninput={(event) =>
           setElement(element.id, { description: event.currentTarget.value }, 'description')}
@@ -147,7 +151,7 @@
     {#if hasFields(element.kind) && element.id !== place}
       <p class="note">
         {element.fields?.length === 1 ? '1 Feld' : `${element.fields?.length ?? 0} Felder`}, zum
-        Bearbeiten öffnen.
+        {store.readonly ? 'Ansehen' : 'Bearbeiten'} öffnen.
       </p>
     {/if}
 
@@ -161,7 +165,9 @@
             {/each}
           </ul>
         {/if}
-        <button class="button" onclick={() => createOperation(element)}>Operation hinzufügen</button>
+        {#if !store.readonly}
+          <button class="button" onclick={() => createOperation(element)}>Operation hinzufügen</button>
+        {/if}
       </section>
     {/if}
 
@@ -171,6 +177,7 @@
         {#each design.requirements as { id, title } (id)}
           <label class="check">
             <input
+              disabled={store.readonly}
               type="checkbox"
               checked={element.satisfies.includes(id)}
               onchange={(event) =>
@@ -190,6 +197,7 @@
     <label class="field">
       Name
       <input
+        readonly={store.readonly}
         value={operation.name}
         placeholder="z. B. POST /api/links"
         oninput={(event) => setOperation(operation.id, { name: event.currentTarget.value }, 'name')}
@@ -199,6 +207,7 @@
       <label class="field">
         Operation in
         <select
+          disabled={store.readonly}
           value={indexOf(design).operations.get(operation.id)!.owner.id}
           onchange={(event) =>
             store.change(moveOperation(design, operation.id, event.currentTarget.value))}
@@ -212,6 +221,7 @@
     <label class="field">
       Eingabe in Worten
       <input
+        readonly={store.readonly}
         value={operation.input ?? ''}
         oninput={(event) => setOperation(operation.id, { input: event.currentTarget.value }, 'input')}
       />
@@ -219,6 +229,7 @@
     <label class="field">
       Ausgabe in Worten
       <input
+        readonly={store.readonly}
         value={operation.output}
         oninput={(event) =>
           setOperation(operation.id, { output: event.currentTarget.value }, 'output')}
@@ -227,6 +238,7 @@
     <label class="field">
       Fehler, mit Komma getrennt
       <input
+        readonly={store.readonly}
         value={operation.errors?.join(', ') ?? ''}
         onchange={(event) =>
           setOperation(operation.id, { errors: split(event.currentTarget.value, ',') })}
@@ -238,6 +250,7 @@
     <label class="field">
       Art
       <select
+        disabled={store.readonly}
         value={relation.kind}
         onchange={(event) =>
           setRelation(relation.id, { kind: event.currentTarget.value as RelationKind })}
@@ -250,6 +263,7 @@
     <label class="field">
       Beschriftung
       <input
+        readonly={store.readonly}
         value={relation.label ?? ''}
         placeholder={RELATION_NAMES[relation.kind]}
         oninput={(event) => setRelation(relation.id, { label: event.currentTarget.value }, 'label')}
@@ -259,6 +273,7 @@
       <label class="field">
         Anzahl
         <select
+          disabled={store.readonly}
           value={relation.cardinality ?? ''}
           onchange={(event) =>
             setRelation(relation.id, {
@@ -270,11 +285,13 @@
         </select>
       </label>
     {/if}
-    <button
-      class="button"
-      onclick={() => setRelation(relation.id, { from: relation.to, to: relation.from })}
-      >Richtung umkehren</button
-    >
+    {#if !store.readonly}
+      <button
+        class="button"
+        onclick={() => setRelation(relation.id, { from: relation.to, to: relation.from })}
+        >Richtung umkehren</button
+      >
+    {/if}
   {:else if count > 1}
     <h2>{count} ausgewählt</h2>
     {#if relations.length > 0}
@@ -289,6 +306,7 @@
     <label class="field">
       Name
       <input
+        readonly={store.readonly}
         value={design.project.name}
         oninput={(event) => setProject({ name: event.currentTarget.value }, 'name')}
       />
@@ -296,6 +314,7 @@
     <label class="field">
       Ziel
       <textarea
+        readonly={store.readonly}
         value={design.project.goal}
         oninput={(event) => setProject({ goal: event.currentTarget.value }, 'goal')}
       ></textarea>
@@ -303,6 +322,7 @@
     <label class="field">
       Für wen
       <input
+        readonly={store.readonly}
         value={design.project.audience}
         oninput={(event) => setProject({ audience: event.currentTarget.value }, 'audience')}
       />
@@ -310,6 +330,7 @@
     <label class="field">
       Tech-Stack, ein Eintrag je Zeile
       <textarea
+        readonly={store.readonly}
         value={design.project.stack.join('\n')}
         onchange={(event) => setProject({ stack: split(event.currentTarget.value, '\n') })}
       ></textarea>
@@ -317,6 +338,7 @@
     <label class="field">
       Nicht enthalten, ein Eintrag je Zeile
       <textarea
+        readonly={store.readonly}
         value={design.project.nonGoals.join('\n')}
         onchange={(event) => setProject({ nonGoals: split(event.currentTarget.value, '\n') })}
       ></textarea>
@@ -328,25 +350,28 @@
       <label class="field">
         Name
         <input
+          readonly={store.readonly}
           value={view.name}
           oninput={(event) =>
             store.change(renameView(design, view.id, event.currentTarget.value), `${view.id}.name`)}
         />
       </label>
-      <button class="button" onclick={() => store.change(removeView(design, view.id))}
-        >Ansicht löschen</button
-      >
-      <p class="note">Die Bausteine bleiben im Entwurf erhalten.</p>
+      {#if !store.readonly}
+        <button class="button" onclick={() => store.change(removeView(design, view.id))}
+          >Ansicht löschen</button
+        >
+        <p class="note">Die Bausteine bleiben im Entwurf erhalten.</p>
+      {/if}
     </section>
     {/if}
   {/if}
 
-  {#if count > 0}
+  {#if count > 0 && (openable || !store.readonly)}
     <footer>
       {#if openable}
         <button class="button primary" onclick={() => onopen(openable)}>Öffnen</button>
       {/if}
-      {#if view && elements.length > 0}
+      {#if view && elements.length > 0 && !store.readonly}
         <button
           class="button"
           onclick={() =>
@@ -359,9 +384,11 @@
             )}>Aus Ansicht entfernen</button
         >
       {/if}
-      <button class="button" onclick={() => store.change(removeItems(design, selection))}
-        >Löschen</button
-      >
+      {#if !store.readonly}
+        <button class="button" onclick={() => store.change(removeItems(design, selection))}
+          >Löschen</button
+        >
+      {/if}
     </footer>
   {/if}
 </div>

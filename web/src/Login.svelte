@@ -3,6 +3,7 @@
 
   let { onsuccess, hint }: { onsuccess: () => void; hint?: string } = $props();
 
+  let name = $state('');
   let password = $state('');
   let error = $state('');
   let busy = $state(false);
@@ -12,7 +13,7 @@
     busy = true;
     error = '';
     try {
-      await api.login(password);
+      await api.login(name, password);
       onsuccess();
     } catch (reason) {
       error = (reason as Error).message;
@@ -26,9 +27,20 @@
   <h1>System Designer</h1>
   {#if hint}<p>{hint}</p>{/if}
   <label class="field">
-    Passwort
+    Name
     <!-- svelte-ignore a11y_autofocus -->
-    <input type="password" bind:value={password} autocomplete="current-password" required autofocus />
+    <input
+      bind:value={name}
+      autocomplete="username"
+      autocapitalize="off"
+      spellcheck="false"
+      required
+      autofocus
+    />
+  </label>
+  <label class="field">
+    Passwort
+    <input type="password" bind:value={password} autocomplete="current-password" required />
   </label>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <button class="button primary" disabled={busy}>Anmelden</button>
