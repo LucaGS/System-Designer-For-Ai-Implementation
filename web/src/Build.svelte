@@ -282,6 +282,8 @@
               <p>{question}</p>
               {#if given !== null}
                 <p><strong>{given}</strong></p>
+              {:else if released && !released.own}
+                <p class="note">Das kann nur {released.by} beantworten, weil der freigegebene Stand von dort kommt.</p>
               {:else if !store.readonly}
                 <form onsubmit={(event) => answer(event, id, question)}>
                   <label class="field">Deine Antwort <textarea rows="2" required bind:value={answers[id]}></textarea></label>

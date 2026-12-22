@@ -49,6 +49,7 @@ pub struct Report {
     pub run_id: i64,
     pub results: Jsonb<Results>,
     pub received_at: OffsetDateTime,
+    pub sent_by: Option<Uuid>,
 }
 
 /// Takes one or more JUnit files as `report`, which almost every test runner can write.
@@ -84,12 +85,12 @@ pub async fn receive(
     };
     let criteria = results.len();
     let stored = sqlx::query(
-        "insert into test_reports (design_id, commit_hash, branch, repository, run_id, results)
-         values ($1, $2, $3, $4, $5, $6)
+        "insert into test_reports (design_id, commit_hash, branch, repository, run_id, results, sent_by)
+         values ($1, $2, $3, $4, $5, $6, $7)
          on conflict (design_id) do update set
              commit_hash = excluded.commit_hash, branch = excluded.branch,
              repository = excluded.repository, run_id = excluded.run_id,
-             results = excluded.results, received_at = now()
+             results = excluded.results, sent_by = excluded.sent_by, received_at = now()
          where excluded.run_id >= test_reports.run_id",
     )
     .bind(id)
@@ -98,6 +99,7 @@ pub async fn receive(
     .bind(repository.filter(|name| REPOSITORY.is_match(name)))
     .bind(run.unwrap_or_default())
     .bind(Jsonb(results))
+    .bind(caller.user.id)
     .execute(&state.pool)
     .await?;
     Ok(Json(
@@ -137,7 +139,7 @@ fn read_junit(text: &str, results: &mut Results) -> Result<usize, String> {
 
 pub async fn latest(db: &mut PgConnection, design_id: Uuid) -> Result<Option<Report>, sqlx::Error> {
     sqlx::query_as(
-        "select commit_hash, branch, repository, run_id, results, received_at
+        "select commit_hash, branch, repository, run_id, results, received_at, sent_by
          from test_reports where design_id = $1",
     )
     .bind(design_id)

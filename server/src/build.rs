@@ -103,6 +103,8 @@ pub struct Question {
     task_id: String,
     question: String,
     answer: Option<String>,
+    #[serde(skip)]
+    answered_by: Option<Uuid>,
 }
 
 #[derive(Serialize)]
@@ -327,14 +329,25 @@ pub async fn set_answer(
     Json(body): Json<SetAnswer>,
 ) -> Result<StatusCode, ApiError> {
     sharing::require(&state, &user, id, Access::Editor).await?;
-    let answer = body.answer.trim();
-    let changed =
-        sqlx::query("update task_questions set answer = $3 where design_id = $1 and id = $2")
+    let released_by: Option<Uuid> =
+        sqlx::query_scalar("select released_by from releases where design_id = $1")
             .bind(id)
-            .bind(question_id)
-            .bind((!answer.is_empty()).then_some(answer))
-            .execute(&state.pool)
+            .fetch_optional(&state.pool)
             .await?;
+    // An answer is an instruction for the computer of whoever released the design.
+    if released_by.is_some_and(|owner| owner != user.id) {
+        return Err(ApiError::NotReleaser);
+    }
+    let answer = body.answer.trim();
+    let changed = sqlx::query(
+        "update task_questions set answer = $3, answered_by = $4 where design_id = $1 and id = $2",
+    )
+    .bind(id)
+    .bind(question_id)
+    .bind((!answer.is_empty()).then_some(answer))
+    .bind(user.id)
+    .execute(&state.pool)
+    .await?;
     if changed.rows_affected() == 0 {
         return Err(ApiError::NotFound);
     }
@@ -376,7 +389,7 @@ async fn progress(
 
 async fn questions(db: &mut PgConnection, id: Uuid) -> Result<Vec<Question>, sqlx::Error> {
     sqlx::query_as(
-        "select id, task_id, question, answer from task_questions
+        "select id, task_id, question, answer, answered_by from task_questions
          where design_id = $1 order by created_at",
     )
     .bind(id)
@@ -567,7 +580,7 @@ async fn next_task(
         }
     };
 
-    let failed = failed_tests(db, id, task).await?;
+    let failed = failed_tests(db, id, task, release.released_by).await?;
     let before = progress.get(&task.id);
     sqlx::query(
         "insert into task_progress (design_id, task_id, status, fingerprint)
@@ -597,6 +610,7 @@ async fn next_task(
     let answers: Vec<String> = questions
         .iter()
         .filter(|question| question.task_id == task.id)
+        .filter(|question| question.answered_by == Some(release.released_by))
         .filter_map(|question| {
             let answer = question.answer.as_ref()?;
             Some(format!("- {} **{answer}**", question.question))
@@ -637,6 +651,7 @@ async fn failed_tests(
     db: &mut PgConnection,
     id: Uuid,
     task: &Task,
+    owner: Uuid,
 ) -> Result<Vec<String>, sqlx::Error> {
     let Some(report) = reports::latest(db, id).await? else {
         return Ok(Vec::new());
@@ -644,7 +659,13 @@ async fn failed_tests(
     let failed = task.criteria.iter().filter_map(|criterion| {
         let tests = report.results.get(&criterion.id)?;
         let names: Vec<&str> = tests.failed.iter().map(String::as_str).collect();
-        (!names.is_empty()).then(|| format!("- {}: {}", criterion.id, names.join("; ")))
+        // Names are free text, so they only count from the owner of the release.
+        let shown = if report.sent_by == Some(owner) {
+            names.join("; ")
+        } else {
+            format!("Zahl der Tests: {}", names.len())
+        };
+        (!names.is_empty()).then(|| format!("- {}: {shown}", criterion.id))
     });
     Ok(failed.collect())
 }

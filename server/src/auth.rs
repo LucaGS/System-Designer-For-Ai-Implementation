@@ -167,6 +167,11 @@ pub async fn change_password(
         .bind(current_session.as_slice())
         .execute(&mut *transaction)
         .await?;
+    // A link that someone else may have seen must not undo the change.
+    sqlx::query("delete from password_links where user_id = $1")
+        .bind(user.id)
+        .execute(&mut *transaction)
+        .await?;
     transaction.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

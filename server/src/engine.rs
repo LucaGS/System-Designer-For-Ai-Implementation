@@ -13,10 +13,13 @@ use jsonschema::Validator;
 use rquickjs::{CatchResultExt, Context, Function, Object, Runtime};
 use serde::Deserialize;
 use serde_json::Value;
+use tokio::sync::Semaphore;
 
 const MEMORY_LIMIT: usize = 512 * 1024 * 1024;
 const STACK_LIMIT: usize = 1024 * 1024;
 const TIME_LIMIT: Duration = Duration::from_secs(10);
+/// More calls at once wait, so that one busy program cannot take all memory.
+const MAX_PARALLEL_CALLS: usize = 4;
 
 #[derive(Clone)]
 pub struct Engine(Arc<Inner>);
@@ -25,6 +28,7 @@ struct Inner {
     source: String,
     tools: Vec<Tool>,
     validators: HashMap<String, Validator>,
+    calls: Arc<Semaphore>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -72,6 +76,7 @@ impl Engine {
             source,
             tools,
             validators,
+            calls: Arc::new(Semaphore::new(MAX_PARALLEL_CALLS)),
         })))
     }
 
@@ -103,7 +108,10 @@ impl Engine {
 
     async fn answer(&self, function: &'static str, input: Vec<String>) -> Result<Outcome, Failure> {
         let engine = self.0.clone();
+        let permit = engine.calls.clone().acquire_owned().await;
         let answer = tokio::task::spawn_blocking(move || {
+            // Held by the task itself: it keeps running when the client disconnects.
+            let _permit = permit;
             let answer = run(&engine.source, function, &input)?;
             Ok::<Answer, anyhow::Error>(serde_json::from_str(&answer)?)
         })

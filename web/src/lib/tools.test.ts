@@ -99,6 +99,9 @@ test('mistakes are explained', () => {
   expect(attempt('save_elements', { items: [{ kind: 'ui', name: 'X', fields: [{ name: 'a', type: 'b' }] }] })).toThrow('Nur Datenobjekte');
   expect(attempt('save_elements', { items: [{ kind: 'entity', name: 'X', parent: 'EL-3' }] })).toThrow('kann nicht in');
   expect(attempt('save_tasks', { items: [{ title: 'X', criteria: ['AC-9.9'] }] })).toThrow('AC-9.9');
+  const constrained = (source: string) => ({ items: [{ id: 'TASK-1', title: 'X', constraints: [{ text: 'Kurz', source }] }] });
+  expect(attempt('save_tasks', constrained('Fehlt'))).toThrow('keinen Baustein „Fehlt“');
+  expect(build(example, [['save_tasks', constrained('API-Server')]]).design.tasks[0]!.constraints[0]!.source).toBe('EL-3');
   expect(attempt('remove_items', { ids: ['EL-99'] })).toThrow(ToolError);
   expect(() => callTool(emptyDesign('Leer'), 'read_export', {})).toThrow('gesperrt');
 });

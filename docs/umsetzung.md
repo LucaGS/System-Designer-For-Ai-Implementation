@@ -68,4 +68,4 @@ Zwei Sitzungen gleichzeitig am selben Entwurf bekommen dieselbe begonnene Aufgab
 
 - Ein Schlüssel zum Umsetzen reicht nur für die Aufgaben eines Entwurfs. Er kann den Entwurf nicht ändern, also auch kein Kriterium anpassen, statt es zu erfüllen.
 - Der Schlüssel für Testergebnisse ist ein eigener und liegt als Secret in GitHub. Der Schlüssel von Claude Code kann keine Testergebnisse melden. Wer den Workflow ändern darf, kann sie trotzdem fälschen, Claude Code also auch, wenn es dort Schreibrechte hat.
-- Aufgaben werden auf dem Rechner des Nutzers zu Anweisungen. Deshalb liefert der Server nur, was der Besitzer des Schlüssels selbst freigegeben hat, und nichts, was jemand anderes mit Zugriff auf den Entwurf freigibt.
+- Aufgaben werden auf dem Rechner des Nutzers zu Anweisungen. Deshalb liefert der Server nur, was der Besitzer des Schlüssels selbst freigegeben hat, und nichts, was jemand anderes mit Zugriff auf den Entwurf freigibt. Aus demselben Grund beantwortet nur diese Person die Rückfragen, und Namen fehlgeschlagener Tests kommen nur aus Berichten, die mit ihrem Schlüssel gesendet wurden.

@@ -140,7 +140,7 @@ const DEFINITIONS: Definition[] = [
       name: text(),
       goal: text('Was die Software erreichen soll, in ein bis zwei Sätzen'),
       audience: text('Für wen sie ist'),
-      nonGoals: listOf(text(), 'Was ausdrücklich nicht dazugehört'),
+      nonGoals: listOf(text(), 'Was ausdrücklich nicht dazugehört, je Eintrag ein Stichwort oder ein Satz'),
       stack: listOf(text(), 'Sprachen, Frameworks und Dienste mit Version'),
       commands: listOf(object({ name: text(), command: text() }, ['name', 'command']), 'Befehle zum Prüfen und Starten der fertigen Software'),
     }),
@@ -300,7 +300,7 @@ const DEFINITIONS: Definition[] = [
         builds: listOf(elementRef, 'Bausteine, die sie baut oder ändert'),
         criteria: listOf(text(), 'IDs der Kriterien, die sie nachweist'),
         constraints: listOf(
-          object({ text: text(), source: text('ID, aus der die Vorgabe folgt, oder project.stack') }, ['text']),
+          object({ text: text(), source: text('Woraus die Vorgabe folgt: eine ID, der genaue Name eines Bausteins oder project.stack') }, ['text']),
           'Vorgaben, die nicht schon im Entwurf stehen. Sie legen Grenzen fest, nicht den Weg.',
         ),
         outOfScope: text('Was spätere Aufgaben übernehmen'),
@@ -329,7 +329,10 @@ const DEFINITIONS: Definition[] = [
           ...(builds && { builds: unique(builds.map((target: string) => element(design, target).id)) }),
           ...(criteria && { criteria: unique(criteria) }),
           ...(constraints && {
-            constraints: constraints.map((item: { text: string; source?: string }) => ({ source: '', ...item })),
+            constraints: constraints.map((item: { text: string; source?: string }) => ({
+              text: item.text,
+              source: source(design, item.source),
+            })),
           }),
         }),
         { id: key, title: patch.title },
@@ -381,6 +384,13 @@ function element(design: Design, target: string): Element {
       ? `Es gibt keinen Baustein „${target}“. Lege ihn zuerst an.`
       : `Mehrere Bausteine heißen „${target}“: ${named.map((item) => item.id).join(', ')}. Nimm die ID.`,
   );
+}
+
+/** What a constraint follows from. */
+function source(design: Design, given = ''): string {
+  const target = given.trim();
+  if (!target || target.startsWith('project.') || allIds(design).has(target)) return target;
+  return design.rules?.some(({ id }) => id === target) ? target : element(design, target).id;
 }
 
 function allIds(design: Design): Set<string> {

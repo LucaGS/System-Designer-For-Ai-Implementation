@@ -2,6 +2,7 @@
 
 use regex::Regex;
 use std::ops::Range;
+use std::sync::OnceLock;
 
 /// Regulärer Ausdruck, der nur einmal übersetzt wird.
 macro_rules! re {
@@ -23,6 +24,9 @@ pub enum Syntax {
     Sql,
 }
 
+/// Öffnende Klammer und die zugehörige schließende, falls es sie gibt.
+type Pair = (usize, Option<usize>);
+
 /// Quelltext in zwei Fassungen mit gleichen Byte-Positionen wie das Original.
 pub struct Masked<'a> {
     pub original: &'a str,
@@ -30,6 +34,8 @@ pub struct Masked<'a> {
     pub code: String,
     /// Kommentare und Inhalte von Zeichenketten sind durch Leerzeichen ersetzt.
     pub skeleton: String,
+    /// Klammerpaare je Klammerart, erst bei Bedarf gesucht.
+    pairs: [OnceLock<Vec<Pair>>; 3],
 }
 
 impl<'a> Masked<'a> {
@@ -56,25 +62,16 @@ impl<'a> Masked<'a> {
             original,
             code: text(code),
             skeleton: text(skeleton),
+            pairs: Default::default(),
         }
     }
 
     /// Inhalt der Klammer, die an oder nach `from` als erste öffnet, ohne die Klammern.
     pub fn block(&self, from: usize, open: u8, close: u8) -> Option<Range<usize>> {
-        let bytes = self.skeleton.as_bytes();
-        let start = from + bytes[from..].iter().position(|b| *b == open)?;
-        let mut depth = 0usize;
-        for (i, byte) in bytes.iter().enumerate().skip(start) {
-            if *byte == open {
-                depth += 1;
-            } else if *byte == close {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(start + 1..i);
-                }
-            }
-        }
-        None
+        let kind = b"{([".iter().position(|kind| *kind == open)?;
+        let pairs = self.pairs[kind].get_or_init(|| pairs(self.skeleton.as_bytes(), open, close));
+        let (start, end) = *pairs.get(pairs.partition_point(|(start, _)| *start < from))?;
+        Some(start + 1..end?)
     }
 
     /// Zerlegt einen Klassenrumpf in seine Anweisungen auf oberster Ebene.
@@ -152,6 +149,38 @@ impl<'a> Masked<'a> {
             .into_owned();
         summary(&text)
     }
+}
+
+/// Alle öffnenden Klammern in ihrer Reihenfolge mit der zugehörigen schließenden. Ein einziger
+/// Durchlauf, damit eine Datei voller offener Klammern den Import nicht aufhält.
+fn pairs(bytes: &[u8], open: u8, close: u8) -> Vec<Pair> {
+    let (mut pairs, mut waiting) = (Vec::new(), Vec::new());
+    for (i, byte) in bytes.iter().enumerate() {
+        if *byte == open {
+            waiting.push(pairs.len());
+            pairs.push((i, None));
+        } else if *byte == close
+            && let Some(index) = waiting.pop()
+        {
+            pairs[index].1 = Some(i);
+        }
+    }
+    pairs
+}
+
+/// Mehr als jeder von Menschen geschriebene Code. Darüber dauert die Auswertung unverhältnismäßig lange.
+const MAX_NESTING: usize = 200;
+
+pub fn is_too_nested(text: &str) -> bool {
+    let mut depth = 0usize;
+    text.bytes().any(|byte| {
+        match byte {
+            b'{' | b'[' => depth += 1,
+            b'}' | b']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        depth > MAX_NESTING
+    })
 }
 
 fn blank(bytes: &mut [u8]) {
@@ -304,6 +333,22 @@ mod tests {
                 Masked::new(text, syntax).block(0, b'{', b'}');
             }
         }
+    }
+
+    #[test]
+    fn finds_blocks_and_ignores_open_ones() {
+        let masked = Masked::new(") f(a(b)) {x} (", Syntax::CLike);
+        assert_eq!(masked.block(0, b'(', b')'), Some(4..8));
+        assert_eq!(masked.block(4, b'(', b')'), Some(6..7));
+        assert_eq!(masked.block(4, b'{', b'}'), Some(11..12));
+        assert_eq!(masked.block(9, b'(', b')'), None);
+        assert_eq!(masked.block(0, b'[', b']'), None);
+    }
+
+    #[test]
+    fn recognizes_absurd_nesting() {
+        assert!(is_too_nested(&"class A{".repeat(1000)));
+        assert!(!is_too_nested(&"class A{}".repeat(1000)));
     }
 
     #[test]

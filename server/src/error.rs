@@ -23,6 +23,8 @@ pub enum ApiError {
     InvalidDocument(String),
     /// The design still misses something. The text says where to look.
     NotReleasable(String),
+    /// Only the person who released a design answers questions about it.
+    NotReleaser,
     /// A test report that cannot be read.
     InvalidReport(String),
     Import(importer::github::Error),
@@ -126,6 +128,11 @@ impl ApiError {
             Self::NotReleasable(message) => {
                 (StatusCode::UNPROCESSABLE_ENTITY, "not_releasable", message)
             }
+            Self::NotReleaser => (
+                StatusCode::FORBIDDEN,
+                "not_releaser",
+                "Rückfragen beantwortet nur, wer den Stand freigegeben hat.".into(),
+            ),
             Self::InvalidReport(message) => {
                 (StatusCode::UNPROCESSABLE_ENTITY, "invalid_report", message)
             }

@@ -2,7 +2,7 @@
 
 use crate::design::{Cardinality, Field};
 use crate::source::Repo;
-use crate::text::{first_paragraph, re, summary};
+use crate::text::{first_paragraph, is_too_nested, re, summary};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -1016,6 +1016,12 @@ fn read_compose(repo: &Repo, inventory: &mut Inventory, warnings: &mut Vec<Strin
     for (path, text) in &repo.files {
         let (dir, name) = split(path);
         if !re!(r"^(docker-)?compose\.ya?ml$").is_match(name) {
+            continue;
+        }
+        if is_too_nested(text) {
+            warnings.push(format!(
+                "`{path}` ist zu tief verschachtelt und wurde übersprungen."
+            ));
             continue;
         }
         let yaml: serde_yaml_ng::Value = match serde_yaml_ng::from_str(text) {

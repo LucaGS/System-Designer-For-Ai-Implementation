@@ -10,6 +10,7 @@ Mit diesen Werkzeugen entwirfst du Software, bevor sie gebaut wird. Der Entwurf 
 6. Aufgaben.
 7. `check_design` aufrufen und alles beheben, was es meldet.
 8. Kriterien, Feldregeln und Entscheidungen gegeneinander halten und Widersprüche beheben. Das prüft `check_design` nicht. Beispiel: Ein Kriterium verlangt die Suche nach Umlauten in Adressen, eine Feldregel speichert Adressen aber kodiert.
+9. Mit `read_export` die Aufgaben und `docs/entwurf.md` so lesen, als wüsstest du sonst nichts, und beheben, was dabei unklar bleibt.
 
 Speichere je Aufruf mehrere Einträge auf einmal. Wer nur eine Änderung will, bekommt nur diese Änderung und das, was sie im Entwurf nach sich zieht.
 
@@ -22,6 +23,9 @@ Speichere je Aufruf mehrere Einträge auf einmal. Wer nur eine Änderung will, b
 - `verify` nennt nur, was sich mit dem Stack ausführen lässt. Braucht ein Kriterium einen Browser, gehört ein Werkzeug dafür in den Stack.
 - Baut eine Aufgabe einen Baustein erst teilweise, sagt eine Vorgabe, welche Werte und Operationen noch fehlen dürfen.
 - Vorgaben legen Schnittstellen, Regeln und Grenzen fest, nicht den Weg der Umsetzung.
+- Ein Kommandozeilenprogramm ist eine `ui`. Seine Befehle sind Operationen eines Moduls darin, mit Argumenten und Optionen als Eingabe und Exit-Codes als Fehler. Dateien, die es selbst verwaltet, sind ein `datastore`, Dateien von außen kommen aus einem `external`.
+- Beispieldateien und erwartete Ausgaben, die Tests brauchen, stehen wörtlich in einer Vorgabe der ersten Aufgabe, die sie braucht.
+- Eine offene Frage, die nichts blockiert, nennt die Annahme, die bis zur Antwort gilt.
 - So wenige Bausteine wie nötig und keine Technik auf Vorrat.
 
 # Grenzen
