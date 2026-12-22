@@ -15,6 +15,8 @@ Ein Entwurf ist ein JSON-Dokument. Das Diagramm ist eine Ansicht darauf, die `.m
 | `tasks` | In welchen Schritten setzt Claude es um? | `TASK-1` |
 | `views` | Wo liegt welcher Baustein im Diagramm? | `VIEW-1` |
 
+Operationen und Felder haben eigene IDs, die den Baustein nennen, in dem sie entstanden sind: `OP-3.1` und `F-5.3`. Entscheidungen können damit auch ein einzelnes Feld betreffen.
+
 IDs bleiben stabil: Beim Umbenennen ändern sie sich nicht, und nach dem Löschen wird keine neu vergeben. Dafür merkt sich `counters` die zuletzt vergebene Nummer je Präfix. Deshalb steckt die Art eines Bausteins in `kind` und nicht in der ID.
 
 ## Bausteine
@@ -26,9 +28,37 @@ IDs bleiben stabil: Beim Umbenennen ändern sie sich nicht, und nach dem Lösche
 | `service` | Laufender Teil mit eigener Logik | `operations` |
 | `datastore` | Datenbank oder Dateispeicher | |
 | `external` | Fremdes System | `operations` |
+| `module` | Teil eines Dienstes oder einer Oberfläche | `operations` |
 | `entity` | Fachliches Objekt mit Daten | `fields` |
 
-Beziehungen haben die Art `uses`, `calls`, `reads`, `writes`, `stores` oder `references`. Bei `references` zwischen zwei `entity`-Bausteinen gibt `cardinality` die Anzahl an.
+Beziehungen haben die Art `uses`, `calls`, `reads`, `writes` oder `references`. Bei `references` zwischen zwei `entity`-Bausteinen gibt `cardinality` die Anzahl an.
+
+`from` und `to` nennen einen Baustein oder `SYSTEM`. `SYSTEM` steht für die ganze Software, wenn noch nicht feststeht, welcher Teil gemeint ist.
+
+## Ebenen
+
+Derselbe Entwurf lässt sich unterschiedlich genau betrachten. Man öffnet einen Baustein per Doppelklick und geht über die Pfadzeile zurück.
+
+| Ebene | Zeigt |
+| --- | --- |
+| 1 Kontext | Die Software als ein Kasten, dazu Akteure und Fremdsysteme |
+| 2 Bausteine | Oberflächen, Dienste und Datenspeicher |
+| 3 Innenleben | Module und Operationen eines Dienstes, Bereiche einer Oberfläche, Datenobjekte eines Speichers |
+| 4 Datenfelder | Felder eines Datenobjekts, Ein- und Ausgaben einer Operation |
+
+Gespeichert wird nur, worin ein Baustein liegt: `parent` nennt bei einem `module` den Dienst oder die Oberfläche und bei einer `entity` den Datenspeicher. Alle anderen Bausteine liegen direkt in der Software. Fehlt `parent` bei einem `module` oder einer `entity`, ist der Baustein noch nicht zugeordnet. Module enthalten keine weiteren Module.
+
+Liegen die Enden einer Beziehung tiefer als die gezeigte Ebene, zeichnet der Editor eine gestrichelte Linie zwischen den Bausteinen, in denen sie liegen. Diese Linien werden berechnet und nicht gespeichert.
+
+Eine Ansicht mit `scope` hält fest, wie eine Ebene oder das Innere eines Bausteins angeordnet ist. Ohne `scope` ist sie eine freie Zusammenstellung quer über die Ebenen.
+
+## Ein- und Ausgaben
+
+`input` und `output` beschreiben eine Operation in Worten. `inputs` und `outputs` führen die einzelnen Werte auf. Verweist ein Wert mit `field` auf ein Feld, gelten dessen Typ und Regel, so stehen sie nur einmal im Entwurf. Aus diesen Verweisen folgt auch, welche Operationen eine Änderung an einem Feld betrifft.
+
+## Ältere Entwürfe
+
+Entwürfe mit `schemaVersion: 1` stellt der Editor beim Öffnen um. Aus der früheren Beziehung `stores` wird `parent`, und Operationen und Felder erhalten IDs. Gespeichert wird die neue Fassung mit der ersten Änderung.
 
 ## Herkunft aus bestehendem Code
 

@@ -36,7 +36,7 @@ Nach jeder Aufgabe prüft man das Ergebnis und committet, bevor die nächste beg
 | Kopfdaten | Aufgabe, Abhängigkeiten und alle verwendeten IDs | `tasks` |
 | Ziel | Was danach funktioniert, in ein bis zwei Sätzen | `tasks.goal` |
 | Vorher lesen | Betroffene Abschnitte im Entwurf | `tasks.builds`, `decisions.affects` |
-| Vorgaben | Schnittstellen, Felder und Regeln mit ID | `elements`, `decisions` |
+| Vorgaben | Schnittstellen, Felder und Regeln mit ID, von Nachbarn nur die Schnittstelle | `elements`, `decisions` |
 | Nicht Teil dieser Aufgabe | Was spätere Aufgaben übernehmen | `tasks.outOfScope` |
 | Fertig, wenn | Kriterien, je Kriterium ein Test oder ein beschriebener Nachweis | `requirements.criteria` |
 | Nachweis | Welche Befehle laufen und welche Ausgabe Claude zeigen soll | `tasks.verify` |

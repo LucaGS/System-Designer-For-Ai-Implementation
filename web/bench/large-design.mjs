@@ -11,7 +11,7 @@ const KINDS = ['service', 'entity', 'ui', 'datastore', 'external'];
 function largeDesign() {
   const elements = Array.from({ length: COUNT }, (_, i) => {
     const kind = KINDS[i % KINDS.length];
-    const fields = ['id', 'name', 'createdAt'].map((name) => ({ name, type: 'string' }));
+    const fields = ['id', 'name', 'createdAt'].map((name, n) => ({ id: `F-${i + 1}.${n + 1}`, name, type: 'string' }));
     return {
       id: `EL-${i + 1}`,
       kind,
@@ -34,7 +34,7 @@ function largeDesign() {
     y: Math.floor(i / COLUMNS) * 220,
   }));
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     counters: { EL: COUNT, REL: relations.length, VIEW: 1 },
     project: { name: 'Messung', goal: '', audience: '', nonGoals: [], stack: [], language: 'de' },
     requirements: [],
@@ -89,7 +89,7 @@ async function drag(from, steps) {
 
 try {
   const start = performance.now();
-  await page.goto(`${url}/#${id}`);
+  await page.goto(`${url}/#${id}/VIEW-1`);
   await page.reload();
   await page.locator('.svelte-flow__node').first().waitFor({ state: 'visible' });
   console.log(`Open: ${(performance.now() - start).toFixed(0)} ms`);

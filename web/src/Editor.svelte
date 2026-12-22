@@ -2,9 +2,30 @@
   import { SvelteFlowProvider } from '@xyflow/svelte';
   import { onDestroy } from 'svelte';
   import type { StoredDesign } from './lib/api';
-  import { ELEMENT_KINDS, KIND_NAMES, addView } from './lib/model';
+  import {
+    CONTEXT,
+    LEVELS,
+    addableKinds,
+    canOpen,
+    chain,
+    isDetail,
+    levelOf,
+    pathTo,
+    placeExists,
+    sceneAt,
+  } from './lib/levels';
+  import {
+    KIND_NAMES,
+    SYSTEM,
+    addView,
+    canContain,
+    indexOf,
+    updateElement,
+    type Element,
+  } from './lib/model';
   import { DesignStore, type SaveState } from './lib/store.svelte';
   import Canvas from './Canvas.svelte';
+  import Detail from './Detail.svelte';
   import Inspector from './Inspector.svelte';
   import KindIcon from './KindIcon.svelte';
   import Login from './Login.svelte';
@@ -24,20 +45,85 @@
   const store = new DesignStore(stored);
   let canvas = $state<Canvas>();
   let selection = $state.raw<string[]>([]);
-  let chosenView = $state('');
 
   const design = $derived(store.design);
-  // The chosen view can disappear, for example by undoing its creation.
-  const view = $derived(design.views.find(({ id }) => id === chosenView) ?? design.views[0]);
-  const hidden = $derived.by(() => {
-    const shown = new Set(view?.nodes.map((node) => node.element));
-    return design.elements.filter((element) => !shown.has(element.id));
+  const fromAddress = () => location.hash.split('/')[1] ?? '';
+  // An empty software starts with the question who uses it, everything else with its parts.
+  // svelte-ignore state_referenced_locally
+  const start = design.elements.some((element) => !['actor', 'external'].includes(element.kind))
+    ? SYSTEM
+    : CONTEXT;
+  let chosen = $state.raw([start, fromAddress()]);
+
+  // The chosen place can disappear, for example by deleting it. Then the nearest one around it opens.
+  const place = $derived(chosen.findLast((candidate) => placeExists(design, candidate)) ?? CONTEXT);
+  const path = $derived(pathTo(design, place));
+  const level = $derived(levelOf(design, place));
+  const detail = $derived(isDetail(design, place));
+  const view = $derived(design.views.find(({ id }) => id === place));
+  const freeViews = $derived(design.views.filter(({ scope }) => !scope));
+  const opened = $derived(indexOf(design).elements.get(place));
+
+  // Without a selection the inspector shows what is open.
+  const inspected = $derived(selection.length > 0 && !detail ? selection : [place]);
+
+  /** Existing elements that can be used here, with what a click on them does. */
+  const offer = $derived.by((): { title: string; elements: Element[]; use: (id: string) => void } => {
+    if (view) {
+      const shown = new Set(view.nodes.map((node) => node.element));
+      return {
+        title: 'Nicht in dieser Ansicht',
+        elements: design.elements.filter((element) => !shown.has(element.id)),
+        use: (id) => canvas?.show(id),
+      };
+    }
+    if (!opened || detail) return { title: '', elements: [], use: () => {} };
+    const scene = sceneAt(design, place);
+    const shown = new Set([...scene.around.map(({ id }) => id), ...chain(design, place)]);
+    return {
+      title: 'Zum Verbinden dazuholen',
+      elements: design.elements.filter(
+        ({ id, kind, parent }) => !shown.has(id) && !parent && kind !== 'entity' && kind !== 'module',
+      ),
+      use: (id) => canvas?.pull(id),
+    };
   });
+  const kinds = $derived(addableKinds(design, place));
+  const homeless = $derived(
+    view ? [] : design.elements.filter(({ kind, parent }) => !parent && (kind === 'entity' || kind === 'module')),
+  );
+
+  function go(id: string) {
+    if (!placeExists(design, id)) return;
+    chosen = [start, ...pathTo(design, id), id];
+    selection = [];
+    if (fromAddress() !== id) history.pushState(null, '', `#${store.id}/${id}`);
+  }
+
+  function followAddress() {
+    const id = fromAddress();
+    chosen = [start, ...(placeExists(design, id) ? pathTo(design, id) : []), id];
+    selection = [];
+  }
+
+  function nameOf(id: string): string {
+    if (id === CONTEXT) return LEVELS[0].name;
+    const { elements, operations } = indexOf(design);
+    const name = id === SYSTEM ? design.project.name : (elements.get(id) ?? operations.get(id)?.operation)?.name;
+    return name || 'Ohne Namen';
+  }
+
+  /** Puts an element without a place into what is open, or opens it where that is not possible. */
+  function settle(element: Element) {
+    if (opened && canContain(opened.kind, element.kind)) {
+      store.change(updateElement(design, element.id, { parent: opened.id }));
+    } else if (canOpen(design, element.id)) go(element.id);
+  }
 
   function createView() {
     const [next, id] = addView(design);
     store.change(next);
-    chosenView = id;
+    go(id);
   }
 
   async function close() {
@@ -66,19 +152,29 @@
   });
 </script>
 
-<svelte:window onkeydown={handleKey} onbeforeunload={warnAboutUnsaved} />
+<svelte:window onkeydown={handleKey} onbeforeunload={warnAboutUnsaved} onpopstate={followAddress} />
 <svelte:head><title>{design.project.name || 'Ohne Namen'} | System Designer</title></svelte:head>
 
 <div class="editor">
   <header>
     <button class="button quiet" onclick={close}>Alle Entwürfe</button>
-    <h1>{design.project.name || 'Ohne Namen'}</h1>
-    <nav aria-label="Ansichten">
-      {#each design.views as item (item.id)}
+    <nav class="path" aria-label="Ebenen">
+      <ol>
+        {#each path as id (id)}
+          <li>
+            <button class="view" aria-current={id === place ? 'page' : undefined} onclick={() => go(id)}
+              >{nameOf(id)}</button
+            >
+          </li>
+        {/each}
+      </ol>
+    </nav>
+    <nav class="views" aria-label="Eigene Ansichten">
+      {#each freeViews as item (item.id)}
         <button
           class="view"
-          aria-current={item === view ? 'page' : undefined}
-          onclick={() => (chosenView = item.id)}>{item.name || 'Ohne Namen'}</button
+          aria-current={item.id === place ? 'page' : undefined}
+          onclick={() => go(item.id)}>{item.name || 'Ohne Namen'}</button
         >
       {/each}
       <button class="view" onclick={createView}>Neue Ansicht</button>
@@ -101,45 +197,69 @@
     </div>
   {/if}
 
-  {#if view}
-    <aside class="palette">
-      <h2>Hinzufügen</h2>
-      {#each ELEMENT_KINDS as kind (kind)}
+  <aside class="palette">
+    <div class="level">
+      {#if level}
+        <strong>{LEVELS[level - 1]!.name}</strong>
+        <span>Ebene {level} von {LEVELS.length}</span>
+        <p>{LEVELS[level - 1]!.question}</p>
+      {:else}
+        <strong>Eigene Ansicht</strong>
+        <p>Frei zusammengestellt aus allen Ebenen.</p>
+      {/if}
+    </div>
+    {#if !detail}
+      {#if kinds.length > 0}<h2>Hinzufügen</h2>{/if}
+      {#each kinds as kind (kind)}
         <button
           class="kind"
           draggable="true"
           ondragstart={(event) => event.dataTransfer?.setData('text/plain', kind)}
           onclick={() => canvas?.add(kind)}
         >
-          <KindIcon {kind} />{KIND_NAMES[kind]}
+          <KindIcon {kind} />{kind === 'operation' ? 'Operation' : KIND_NAMES[kind]}
         </button>
       {/each}
-      {#if hidden.length > 0}
-        <h2>Nicht in dieser Ansicht</h2>
-        {#each hidden as element (element.id)}
-          <button class="kind" onclick={() => canvas?.show(element.id)}>
-            <KindIcon kind={element.kind} />{element.name || element.id}
-          </button>
-        {/each}
-      {/if}
-    </aside>
+    {/if}
+    {#if homeless.length > 0}
+      <h2>Noch nicht zugeordnet</h2>
+      {#each homeless as element (element.id)}
+        <button class="kind" onclick={() => settle(element)}>
+          <KindIcon kind={element.kind} />{element.name || element.id}
+        </button>
+      {/each}
+    {/if}
+    {#if offer.elements.length > 0}
+      <h2>{offer.title}</h2>
+      {#each offer.elements as element (element.id)}
+        <button class="kind" onclick={() => offer.use(element.id)}>
+          <KindIcon kind={element.kind} />{element.name || element.id}
+        </button>
+      {/each}
+    {/if}
+  </aside>
 
-    <main>
-      {#key view.id}
+  <main>
+    {#if detail}
+      {#key place}<Detail {store} {place} onopen={go} />{/key}
+    {:else}
+      {#key place}
         <SvelteFlowProvider>
-          <Canvas bind:this={canvas} bind:selection {store} viewId={view.id} />
+          <Canvas bind:this={canvas} bind:selection {store} {place} onopen={go} />
         </SvelteFlowProvider>
       {/key}
-      {#if view.nodes.length === 0}
+      {#if (view ? view.nodes : sceneAt(design, place).inside).length === 0}
         <p class="empty">
           Klicke links auf einen Baustein oder ziehe ihn hierher. Verbinde zwei Bausteine, indem du
           am Rand des einen beginnst und zum anderen ziehst.
         </p>
       {/if}
-    </main>
+    {/if}
+  </main>
 
-    <aside class="inspector"><Inspector {store} {view} {selection} /></aside>
-  {/if}
+  <aside class="inspector">
+    <Inspector {store} {view} {place} selection={inspected} onopen={go} />
+  </aside>
 
   {#if store.saveState === 'signed-out'}
     <div class="overlay" role="dialog" aria-modal="true" aria-label="Erneut anmelden">
@@ -173,20 +293,33 @@
     background: var(--sheet);
   }
 
-  h1 {
-    max-width: 18rem;
-    overflow: hidden;
-    font-size: 1.125rem;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
   nav {
     display: flex;
-    flex: 1;
     gap: 0.25rem;
-    margin-left: 1rem;
     overflow-x: auto;
+  }
+
+  .path ol {
+    display: flex;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .path li {
+    display: flex;
+    align-items: center;
+  }
+
+  .path li + li::before {
+    color: var(--ink-soft);
+    content: '›';
+  }
+
+  .views {
+    flex: 1;
+    padding-left: 0.75rem;
+    border-left: 1px solid var(--line);
   }
 
   .view {
@@ -246,6 +379,24 @@
     gap: 0.25rem;
     padding-inline: 0.5rem;
     border-right: 1px solid var(--line);
+  }
+
+  .level {
+    display: grid;
+    padding: 0 0.5rem 0.75rem;
+  }
+
+  .level strong {
+    font-size: 1.125rem;
+  }
+
+  .level :is(span, p) {
+    font-size: 0.875rem;
+    color: var(--ink-soft);
+  }
+
+  .level p {
+    margin-top: 0.35rem;
   }
 
   .palette h2 {
@@ -327,6 +478,15 @@
       border-bottom: 1px solid var(--line);
     }
 
+    .level {
+      flex: none;
+      padding-bottom: 0;
+    }
+
+    .level p {
+      display: none;
+    }
+
     .palette h2 {
       flex: none;
       margin: 0;
@@ -341,7 +501,11 @@
     nav {
       flex-basis: 100%;
       order: 1;
-      margin-left: 0;
+    }
+
+    .views {
+      padding-left: 0;
+      border-left: 0;
     }
 
     .save {

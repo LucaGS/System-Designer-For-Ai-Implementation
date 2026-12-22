@@ -8,6 +8,8 @@
 2. **Diagramm-Editor bauen.** Elemente anlegen, verbinden, beschreiben und speichern, noch ohne KI. Dazu ein einfacher Passwortschutz und ein Test mit 1.000 Elementen, der zeigt, ob der Editor flüssig läuft.
 3. **KI und Export ergänzen.** Claude findet Lücken, stellt Rückfragen und schlägt Änderungen vor, die der Nutzer annimmt oder ablehnt. Danach erzeugt die App die `.md`-Dateien.
 
+Vor Schritt 3 bekommt der Editor vier [Ebenen](entwurfsmodell.md#ebenen), vom Gesamtbild bis zum einzelnen Datenfeld. KI und Export bauen darauf auf.
+
 Dazu kommt der [Import aus einem GitHub-Repository](github-import.md), damit man auch bestehende Software weiter planen kann.
 
 ## Tech-Stack

@@ -30,6 +30,8 @@ flowchart LR
 | Aufrufe zwischen Bausteinen | Pfade im Code des einen, die zu Schnittstellen des anderen passen |
 | Offene Fragen | Alles, was der Code nicht beantwortet, zum Beispiel was als Nächstes gebaut werden soll |
 
+Datenobjekte liegen in ihrer Datenbank. Hat ein Dienst mehr als zwölf Schnittstellen, kommen sie nach dem ersten Teil ihres Pfades in Module, zum Beispiel alles unter `/api/trees` in `trees`.
+
 Anforderungen, Entscheidungen und Aufgaben bleiben leer. Sie stehen nicht im Code, und erfundene Angaben würden später als Vorgabe in den Prompts landen.
 
 ## Bestehendes und Neues unterscheiden
