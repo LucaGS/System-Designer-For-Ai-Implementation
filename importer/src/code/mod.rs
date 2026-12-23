@@ -6,6 +6,7 @@
 mod csharp;
 mod java;
 mod javascript;
+mod pages;
 mod php;
 mod prisma;
 mod python;
@@ -13,7 +14,7 @@ mod rust;
 mod sql;
 
 use crate::design::{Cardinality, Field};
-use crate::manifest::{Eco, FoundEntity, FoundOperation, Inventory, Kind, Reference};
+use crate::manifest::{Eco, FoundEntity, FoundOperation, Inventory, Kind, Reference, Usage};
 use crate::source::Repo;
 use crate::text::{Masked, Syntax, is_too_nested, re};
 use std::collections::BTreeMap;
@@ -44,6 +45,13 @@ pub fn scan(repo: &Repo, inventory: &mut Inventory, warnings: &mut Vec<String>) 
             files.entry(owner).or_default().push(File { path, text });
         }
     }
+
+    for (owner, files) in &files {
+        for file in files {
+            add_externals(inventory, file, *owner);
+        }
+    }
+    add_pages(repo, inventory, &files);
 
     for (owner, files) in files {
         let component = &mut inventory.components[owner];
@@ -119,6 +127,68 @@ pub fn scan(repo: &Repo, inventory: &mut Inventory, warnings: &mut Vec<String>) 
                 "„{}“ nutzt {orm}, das Datenmodell wurde aber nicht erkannt.",
                 component.name
             ));
+        }
+    }
+}
+
+/// Bekannte Adressen, mit demselben Namen wie bei den Paketen in `manifest.rs`.
+const HOSTS: &[(&str, &str)] = &[
+    ("anthropic.com", "Claude API"),
+    ("auth0.com", "Auth0"),
+    ("generativelanguage.googleapis.com", "Google Gemini"),
+    ("github.com", "GitHub"),
+    ("openai.com", "OpenAI API"),
+    ("resend.com", "Resend"),
+    ("sendgrid.com", "SendGrid"),
+    ("stripe.com", "Stripe"),
+    ("supabase.co", "Supabase"),
+    ("twilio.com", "Twilio"),
+];
+
+/// Fremde Systeme, die der Code ohne eigenes Paket über ihre Adresse anspricht.
+fn add_externals(inventory: &mut Inventory, file: &File, owner: usize) {
+    let pattern =
+        re!(r#"["'`]https://(api[\w-]*(?:\.[\w-]+){2,}|[\w-]+\.googleapis\.com)(?:[/:?"'`$]|\{)"#);
+    for found in pattern.captures_iter(&file.text.code) {
+        let host = found[1].to_ascii_lowercase();
+        let known = HOSTS
+            .iter()
+            .find(|(domain, _)| host == *domain || host.ends_with(&format!(".{domain}")))
+            .map(|(_, name)| *name);
+        // Hinter einer unbekannten Adresse in einer Oberfläche steckt meist der eigene Dienst.
+        let is_ui = inventory.components[owner].kind == Kind::Ui;
+        if known.is_none() && (is_ui || re!(r"^fonts\.|\bexample\b|\.local$").is_match(&host)) {
+            continue;
+        }
+        let (_, usage) = inventory
+            .externals
+            .entry(known.unwrap_or(&host).into())
+            .or_insert_with(|| (format!("Angesprochen unter `{host}`."), Usage::default()));
+        usage.files.insert(file.path.into());
+        usage.components.insert(owner);
+    }
+}
+
+fn add_pages(repo: &Repo, inventory: &mut Inventory, files: &BTreeMap<usize, Vec<File>>) {
+    for (index, component) in inventory.components.iter_mut().enumerate() {
+        if component.kind != Kind::Ui || component.eco != Eco::Js {
+            continue;
+        }
+        let framework = component.framework.as_deref().unwrap_or_default();
+        let mut found: Vec<_> = repo
+            .files
+            .keys()
+            .filter(|path| crate::manifest::is_inside(path, &component.dir))
+            .filter_map(|path| {
+                let inner = path[component.dir.len()..].trim_start_matches('/');
+                Some((pages::from_path(inner, framework)?, path.clone()))
+            })
+            .collect();
+        if let Some(files) = files.get(&index) {
+            found.extend(pages::from_routers(files));
+        }
+        for (page, path) in found {
+            component.pages.entry(page).or_default().insert(path);
         }
     }
 }
