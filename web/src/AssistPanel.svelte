@@ -27,8 +27,10 @@
 
   $effect(() => {
     // Whenever something new appears.
-    void [assistant.messages, assistant.steps];
+    const news = [...assistant.messages, ...assistant.steps, assistant.error, assistant.busy].some(Boolean);
     list?.scrollTo({ top: list.scrollHeight });
+    // In narrow windows the whole panel scrolls, not the list.
+    if (news) list?.lastElementChild?.scrollIntoView({ block: 'nearest' });
   });
 
   async function ask(message: string) {
@@ -144,7 +146,12 @@
         <button class="button" onclick={() => assistant.stop()}>Abbrechen</button>
       </div>
     {/if}
-    {#if assistant.error}<p class="error" role="alert">{assistant.error}</p>{/if}
+    {#if assistant.error}
+      <div role="alert">
+        <p class="error">{assistant.error}</p>
+        <p class="note">Am Entwurf hat sich nichts geändert.</p>
+      </div>
+    {/if}
   </div>
 
   <form

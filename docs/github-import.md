@@ -10,13 +10,11 @@ flowchart LR
   B --> C[Code auswerten]
   C --> D[Entwurf und Hinweise]
   D --> E[Im Editor bearbeiten]
-  D -.->|später| F[KI ergänzt Zweck und Anforderungen]
-  F -.-> E
 ```
 
 1. **Laden.** Der Server holt das Archiv über die GitHub-API. Ein privates Repository braucht ein Token mit Lesezugriff.
 2. **Auswerten.** Feste Regeln lesen Projektdateien und Quellcode. Dieselbe Version ergibt immer denselben Entwurf, ohne KI und ohne API-Kosten.
-3. **Ergänzen, noch nicht gebaut.** Claude bekommt den fertigen Entwurf und ausgewählte Dateien statt des ganzen Repositories. Es schlägt Beschreibungen, Anforderungen und Entscheidungen vor, die man annimmt oder ablehnt.
+3. **Ergänzen.** Zweck, Anforderungen und Aufgaben kommen von Hand oder von einer [KI](ki-und-mcp.md) dazu. Die KI im Editor kennt nur den Entwurf. Claude Code kennt auch den Code, wenn man es im Ordner des Repositories über MCP verbindet.
 
 ## Was woher kommt
 
@@ -86,4 +84,4 @@ Statt der Adresse geht auch ein lokaler Ordner. Für private Repositories die Um
 ## Nächste Schritte
 
 1. Verbindung zu GitHub in der App, damit private Repositories ohne `GITHUB_TOKEN` am Server gehen
-2. Ergänzung durch die KI, zusammen mit Schritt 3 des [Plans](plan.md)
+2. Ausgewählte Dateien des Repositories an die KI im Editor geben
