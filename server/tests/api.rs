@@ -300,6 +300,56 @@ async fn guessing_the_password_is_limited(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn strangers_cannot_lock_someone_out(pool: PgPool) {
+    ensure_admin_password(&pool, Some(PASSWORD)).await.unwrap();
+    let client = Client::anonymous(pool);
+    let login = async |address: &str, device: &str, password: &str| {
+        let body = json!({ "name": "admin", "password": password });
+        let request = Request::post("/api/login")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("x-real-ip", address)
+            .header(header::COOKIE, device)
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let response = client.app.clone().oneshot(request).await.unwrap();
+        let cookies = response.headers().get_all(header::SET_COOKIE).iter();
+        let device = cookies
+            .map(|cookie| cookie.to_str().unwrap().split(';').next().unwrap())
+            .find(|cookie| cookie.starts_with("device="))
+            .map(str::to_owned);
+        (response.status(), device)
+    };
+    let (status, device) = login("192.0.2.1", "", PASSWORD).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let device = device.unwrap();
+
+    // One stranger only gets in the way of their own address.
+    for _ in 0..10 {
+        login("192.0.2.2", "", "wrong").await;
+    }
+    let (status, _) = login("192.0.2.2", "", PASSWORD).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    let (status, _) = login("192.0.2.3", "", PASSWORD).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // Many addresses together reach the limit for the name, but not a device that is known.
+    for host in 10..100 {
+        login(&format!("192.0.2.{host}"), "device=unknown", "wrong").await;
+    }
+    let (status, _) = login("192.0.2.4", "", PASSWORD).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    let (status, again) = login("192.0.2.1", &device, PASSWORD).await;
+    assert_eq!((status, again), (StatusCode::NO_CONTENT, None));
+
+    // The known device has a limit too.
+    for _ in 0..10 {
+        login("192.0.2.1", &device, "wrong").await;
+    }
+    let (status, _) = login("192.0.2.1", &device, PASSWORD).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[sqlx::test]
 async fn a_design_can_be_created_read_changed_and_deleted(pool: PgPool) {
     let client = Client::signed_in(pool).await;
     let (status, created) = client
