@@ -94,6 +94,12 @@
     setTimeout(() => void flow.fitView({ maxZoom: 1, padding: '10%', duration: 200 }), 100);
   }
 
+  /** Selects a card and brings it to a readable size, also right after the diagram has opened. */
+  export function focus(id: string) {
+    select(id);
+    setTimeout(() => void flow.fitView({ nodes: [{ id }], maxZoom: 1, padding: '10%', duration: 200 }), 100);
+  }
+
   /** Shows a neighbour that is not connected yet, so that a line can be drawn to it. */
   export function pull(elementId: string) {
     pulled = [...pulled, elementId];

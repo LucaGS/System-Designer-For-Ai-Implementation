@@ -27,6 +27,7 @@
     type Element,
   } from './lib/model';
   import { marksOf } from './lib/progress';
+  import { search } from './lib/search';
   import { DesignStore, type SaveState } from './lib/store.svelte';
   import AssistPanel from './AssistPanel.svelte';
   import Build from './Build.svelte';
@@ -75,8 +76,10 @@
   let showingRules = $state(false);
   let canvas = $state<Canvas>();
   let selection = $state.raw<string[]>([]);
+  let query = $state('');
 
   const design = $derived(store.design);
+  const found = $derived(search(design, query));
   const fromAddress = () => location.hash.split('/')[1] ?? '';
   // An empty software starts with the question who uses it, everything else with its parts.
   // svelte-ignore state_referenced_locally
@@ -178,8 +181,10 @@
       const around = pathTo(design, id).at(-2) ?? SYSTEM;
       const { kind } = elements.get(id)!;
       go(kind === 'actor' || kind === 'external' ? CONTEXT : around);
-      if (elements.get(id)!.parent || !['entity', 'module'].includes(kind)) selection = [id];
-      else go(id);
+      if (elements.get(id)!.parent || !['entity', 'module'].includes(kind)) {
+        await tick();
+        canvas?.focus(id);
+      } else go(id);
     } else if (relation) go(relation.from === SYSTEM ? CONTEXT : SYSTEM);
     else if (id === 'project') go(SYSTEM);
     else go(id);
@@ -327,7 +332,25 @@
   {/if}
 
   <aside class="palette">
-    {#if section === 'PLAN'}
+    <input
+      class="cell"
+      type="search"
+      placeholder="Suchen"
+      aria-label="Im Entwurf suchen"
+      bind:value={query}
+      onkeydown={(event) => {
+        if (event.key === 'Enter' && found.hits[0]) void reveal(found.hits[0].id);
+        else if (event.key === 'Escape') query = '';
+      }}
+    />
+    {#if query.trim()}
+      {#each found.hits as { id, name, note } (id)}
+        <button class="kind hit" onclick={() => reveal(id)}>{name || 'Ohne Namen'}<span>{note}</span></button>
+      {:else}
+        <p class="more">Nichts gefunden.</p>
+      {/each}
+      {#if found.more > 0}<p class="more">{found.more} weitere. Gib mehr ein, um sie einzugrenzen.</p>{/if}
+    {:else if section === 'PLAN'}
       {#each planParts as part (part.id)}
         <button class="kind part" onclick={() => scrollTo(part.id)}>{part.name}<span>{part.count}</span></button>
       {/each}
@@ -645,6 +668,28 @@
     color: var(--ink-soft);
   }
 
+  .palette input {
+    flex: none;
+    width: calc(100% - 1rem);
+    margin: 0 0.5rem 0.75rem;
+  }
+
+  .hit {
+    display: grid;
+    gap: 0;
+    cursor: pointer;
+  }
+
+  .hit span,
+  .more {
+    font-size: 0.875rem;
+    color: var(--ink-soft);
+  }
+
+  .more {
+    padding: 0.45rem 0.5rem;
+  }
+
   main {
     grid-area: canvas;
     position: relative;
@@ -720,6 +765,19 @@
       padding-block: 0.25rem;
       border-right: 0;
       border-bottom: 1px solid var(--line);
+    }
+
+    .palette input {
+      width: 7rem;
+      margin: 0 0.25rem;
+    }
+
+    .hit {
+      max-width: 14rem;
+    }
+
+    .more {
+      flex: none;
     }
 
     .level {
