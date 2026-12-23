@@ -1,3 +1,5 @@
+use std::net::IpAddr;
+
 use axum::{
     Extension, Json,
     extract::{Path, Request, State},
@@ -10,10 +12,18 @@ use sha2::{Digest, Sha256};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use crate::{AppState, error::ApiError, password, users};
+use crate::{
+    AppState,
+    error::ApiError,
+    password::{self, Origin},
+    users,
+};
 
 const COOKIE: &str = "session";
 const SESSION_DAYS: i32 = 30;
+/// Stays after signing out and only says that someone has signed in here before.
+const DEVICE_COOKIE: &str = "device";
+const DEVICE_DAYS: i32 = 365;
 
 /// The signed-in user, available to every handler behind `require_session`.
 #[derive(Clone, Serialize, FromRow)]
@@ -83,6 +93,7 @@ pub async fn ensure_admin_password(
 
 pub async fn login(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(login): Json<Login>,
 ) -> Result<Response, ApiError> {
     let name = users::clean_name(&login.name).map_err(|_| ApiError::WrongLogin)?;
@@ -93,12 +104,23 @@ pub async fn login(
     .fetch_optional(&state.pool)
     .await?;
     let (id, hash) = account.unzip();
+    let device = match id {
+        Some(id) => known_device(&state, &headers, id).await?,
+        None => None,
+    };
+    let origin = match device {
+        Some(device) => Origin::Known(device.into()),
+        None => Origin::Unknown {
+            name,
+            address: address(&headers),
+        },
+    };
     let correct = state
         .passwords
-        .verify(name, login.password, hash.flatten())
+        .verify(origin, login.password, hash.flatten())
         .await?;
     match id {
-        Some(id) if correct => start_session(&state, id).await,
+        Some(id) if correct => start_session(&state, &headers, id).await,
         _ => Err(ApiError::WrongLogin),
     }
 }
@@ -107,13 +129,14 @@ pub async fn logout(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    if let Some(token) = session_token(&headers) {
+    if let Some(token) = cookie(&headers, COOKIE) {
         sqlx::query("delete from sessions where token_hash = $1")
             .bind(sha256(token).as_slice())
             .execute(&state.pool)
             .await?;
     }
-    Ok(with_cookie(&state, "", 0))
+    let cookie = set_cookie(&state, COOKIE, "", 0);
+    Ok((StatusCode::NO_CONTENT, cookie).into_response())
 }
 
 pub async fn session(Extension(user): Extension<User>) -> Json<User> {
@@ -148,13 +171,13 @@ pub async fn change_password(
         .await?;
     if !state
         .passwords
-        .verify(&user.name, body.current, hash)
+        .verify(Origin::Known(user.id.to_string()), body.current, hash)
         .await?
     {
         return Err(ApiError::WrongPassword);
     }
     let hash = state.passwords.hash(body.new).await;
-    let current_session = session_token(&headers).map(sha256).unwrap_or_default();
+    let current_session = cookie(&headers, COOKIE).map(sha256).unwrap_or_default();
 
     let mut transaction = state.pool.begin().await?;
     sqlx::query("update users set password_hash = $2 where id = $1")
@@ -200,6 +223,7 @@ async fn invited_name(state: &AppState, token: &str) -> Result<String, ApiError>
 pub async fn use_password_link(
     State(state): State<AppState>,
     Path(token): Path<String>,
+    headers: HeaderMap,
     Json(body): Json<ChoosePassword>,
 ) -> Result<Response, ApiError> {
     password::check_length(&body.password)?;
@@ -227,7 +251,7 @@ pub async fn use_password_link(
         .execute(&mut *transaction)
         .await?;
     transaction.commit().await?;
-    start_session(&state, user_id).await
+    start_session(&state, &headers, user_id).await
 }
 
 pub async fn require_session(
@@ -235,7 +259,7 @@ pub async fn require_session(
     mut request: Request,
     next: Next,
 ) -> Result<Response, ApiError> {
-    let token = session_token(request.headers()).ok_or(ApiError::Unauthorized)?;
+    let token = cookie(request.headers(), COOKIE).ok_or(ApiError::Unauthorized)?;
     let user: User = sqlx::query_as(
         "select users.id, name, is_admin from sessions join users on users.id = user_id
          where token_hash = $1 and expires_at > now() and not disabled",
@@ -260,7 +284,11 @@ pub async fn require_admin(
     Ok(next.run(request).await)
 }
 
-async fn start_session(state: &AppState, user_id: Uuid) -> Result<Response, ApiError> {
+async fn start_session(
+    state: &AppState,
+    headers: &HeaderMap,
+    user_id: Uuid,
+) -> Result<Response, ApiError> {
     let token = random_token();
     sqlx::query("delete from sessions where expires_at < now()")
         .execute(&state.pool)
@@ -275,25 +303,82 @@ async fn start_session(state: &AppState, user_id: Uuid) -> Result<Response, ApiE
     .execute(&state.pool)
     .await?;
 
-    let max_age = i64::from(SESSION_DAYS) * 24 * 60 * 60;
-    Ok(with_cookie(state, &token, max_age))
+    let session = set_cookie(state, COOKIE, &token, SESSION_DAYS);
+    let mut response = (StatusCode::NO_CONTENT, session).into_response();
+    if known_device(state, headers, user_id).await?.is_none() {
+        let device = add_device(state, user_id).await?;
+        let [(name, value)] = set_cookie(state, DEVICE_COOKIE, &device, DEVICE_DAYS);
+        let value = value.parse().expect("the token is plain hex");
+        response.headers_mut().append(name, value);
+    }
+    Ok(response)
 }
 
-fn with_cookie(state: &AppState, value: &str, max_age: i64) -> Response {
+/// The token of the device if this user has signed in on it before.
+async fn known_device<'a>(
+    state: &AppState,
+    headers: &'a HeaderMap,
+    user_id: Uuid,
+) -> Result<Option<&'a str>, ApiError> {
+    let Some(token) = cookie(headers, DEVICE_COOKIE) else {
+        return Ok(None);
+    };
+    let known: bool = sqlx::query_scalar(
+        "select exists (
+             select 1 from devices where token_hash = $1 and user_id = $2 and expires_at > now()
+         )",
+    )
+    .bind(sha256(token).as_slice())
+    .bind(user_id)
+    .fetch_one(&state.pool)
+    .await?;
+    Ok(known.then_some(token))
+}
+
+async fn add_device(state: &AppState, user_id: Uuid) -> Result<String, ApiError> {
+    let token = random_token();
+    sqlx::query("delete from devices where expires_at < now()")
+        .execute(&state.pool)
+        .await?;
+    sqlx::query(
+        "insert into devices (token_hash, user_id, expires_at)
+         values ($1, $2, now() + make_interval(days => $3))",
+    )
+    .bind(sha256(&token).as_slice())
+    .bind(user_id)
+    .bind(DEVICE_DAYS)
+    .execute(&state.pool)
+    .await?;
+    Ok(token)
+}
+
+/// Railway puts the address of the client into this header. Behind a proxy that lets clients choose
+/// it, the limit for each name still slows down guessing.
+fn address(headers: &HeaderMap) -> Option<IpAddr> {
+    headers.get("x-real-ip")?.to_str().ok()?.trim().parse().ok()
+}
+
+fn set_cookie(
+    state: &AppState,
+    name: &str,
+    value: &str,
+    days: i32,
+) -> [(header::HeaderName, String); 1] {
     let secure = if state.secure_cookies { "; Secure" } else { "" };
+    let max_age = i64::from(days) * 24 * 60 * 60;
     let cookie =
-        format!("{COOKIE}={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}");
-    (StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response()
+        format!("{name}={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}");
+    [(header::SET_COOKIE, cookie)]
 }
 
-fn session_token(headers: &HeaderMap) -> Option<&str> {
+fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|value| value.to_str().ok())
         .flat_map(|value| value.split(';'))
         .filter_map(|pair| pair.trim().split_once('='))
-        .find_map(|(name, value)| (name == COOKIE).then_some(value))
+        .find_map(|(other, value)| (other == name).then_some(value))
 }
 
 pub fn random_token() -> String {

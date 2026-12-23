@@ -6,6 +6,8 @@ Konten legt ein Admin auf der Seite „Benutzer“ an. Eine offene Registrierung
 
 Ein gesperrtes Konto kann sich nicht mehr anmelden. Entwürfe, Freigaben und öffentliche Links dieser Person bleiben erhalten. Das eigene Konto kann ein Admin weder sperren noch herabstufen, damit immer ein Admin übrig bleibt.
 
+Nach zehn falschen Passwörtern in einer Minute muss die Adresse warten, von der sie kamen. Alle fremden Geräte zusammen haben je Name hundert Versuche. Ein Browser, in dem man sich schon einmal angemeldet hat, zählt für sich, deshalb können Fremde niemanden aussperren, der dort weiterarbeitet.
+
 Das erste Konto heißt `admin` und bekommt beim Start das Passwort aus `APP_PASSWORD`. Danach zählt nur noch das Passwort in der Datenbank. Hat kein Admin mehr Zugang, setzt `update users set password_hash = null where is_admin` in der Datenbank zusammen mit einem Neustart das älteste Admin-Konto wieder auf `APP_PASSWORD`.
 
 ## Rechte an einem Entwurf
