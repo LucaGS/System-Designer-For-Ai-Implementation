@@ -112,6 +112,15 @@ test('an imported design equals its code, and changed types are found', () => {
   expect(compare(finding!.accept(code), changed).findings).toEqual([]);
 });
 
+test('every difference has a key of its own, also when names repeat', () => {
+  const code = scanned('GET /api/users/{id}', 'GET /api/users/{name}');
+  const user = { ...code.elements[2]!, name: 'User' };
+  code.elements.push({ ...user, id: 'EL-5' }, { ...user, id: 'EL-6' });
+  const keys = compare(example, code, done).findings.map(({ key }) => key);
+  expect(new Set(keys).size).toBe(keys.length);
+  expect(keys.filter((key) => key.includes('users'))).toHaveLength(1);
+});
+
 test('routes are the same whatever their parameters are called', () => {
   expect(routeOf('GET /api/links/{linkId}/')).toBe(routeOf('get /api/Links/:id'));
   expect(routeOf('Link speichern')).toBeUndefined();

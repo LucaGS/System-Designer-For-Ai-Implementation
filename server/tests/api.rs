@@ -1284,3 +1284,72 @@ async fn test_reports_show_which_criteria_hold(pool: PgPool) {
     let (status, _) = send_report(&client, &build, "9", &[green]).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
+
+/// Goes through the migrations one by one, with rows from the time of each.
+#[sqlx::test(migrations = false)]
+async fn old_designs_survive_every_migration(pool: PgPool) {
+    let id = "00000000-0000-0000-0000-000000000001";
+    let old: Value = serde_json::from_str(include_str!("design-v1.json")).unwrap();
+    assert_eq!(old["schemaVersion"], 1);
+    for migration in sqlx::migrate!().iter() {
+        sqlx::raw_sql(migration.sql.clone())
+            .execute(&pool)
+            .await
+            .unwrap();
+        match migration.version {
+            1 => {
+                sqlx::query(
+                    "insert into designs (id, owner_id, document)
+                     select $1::uuid, id, $2 from users",
+                )
+                .bind(id)
+                .bind(&old)
+                .execute(&pool)
+                .await
+                .unwrap();
+            }
+            4 => {
+                let rows = format!(
+                    "insert into releases (design_id, version, files, tasks, released_by)
+                     select '{id}', 1, '[]', '[{{\"id\": \"TASK-1\", \"title\": \"Alt\", \"dependsOn\": [],
+                         \"criteria\": [], \"text\": \"\", \"fingerprint\": \"0\"}}]', id from users;
+                     insert into task_progress (design_id, task_id, status, fingerprint)
+                     values ('{id}', 'TASK-1', 'working', '0');
+                     insert into task_questions (design_id, task_id, question, answer)
+                     values ('{id}', 'TASK-1', 'Welche Farbe?', 'Blau');"
+                );
+                sqlx::raw_sql(sqlx::AssertSqlSafe(rows))
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+            }
+            _ => {}
+        }
+    }
+
+    let client = Client::signed_in(pool).await;
+    let design = format!("/api/designs/{id}");
+    let (_, stored) = client.send("GET", &design, None).await;
+    assert_eq!(stored["document"], old);
+    assert_eq!(stored["version"], 1);
+
+    let key = json!({ "name": "Bauen", "designId": id, "purpose": "build" });
+    let key = client.create_token(key).await;
+    let (text, failed) = client.build(&key, "next_task", json!({})).await;
+    assert!(!failed && text.contains("**Blau**"), "{text}");
+    assert_eq!(release(&client, &design).await, StatusCode::NO_CONTENT);
+
+    let key = client
+        .create_token(json!({ "name": "KI", "designId": id }))
+        .await;
+    let change = json!({ "goal": "Neues Ziel." });
+    let (text, failed) = client.call_tool(&key, "update_project", change).await;
+    assert!(!failed, "{text}");
+    let (_, stored) = client.send("GET", &design, None).await;
+    let new = &stored["document"];
+    assert_eq!(new["schemaVersion"], 2);
+    assert_eq!(new["project"]["goal"], "Neues Ziel.");
+    for unchanged in ["requirements", "decisions", "questions", "tasks"] {
+        assert_eq!(new[unchanged], old[unchanged]);
+    }
+}

@@ -285,7 +285,8 @@ const DEFINITIONS: Definition[] = [
       let next = design;
       let key = find(design.questions, given, 'question', patch.question)?.id;
       if (!key) [next, key] = model.addQuestion(next);
-      return [model.updateQuestion(next, key, patch), { id: key }];
+      const resultsIn = patch.resultsIn && { resultsIn: unique(patch.resultsIn) };
+      return [model.updateQuestion(next, key, { ...patch, ...resultsIn }), { id: key }];
     },
   ),
   saving(

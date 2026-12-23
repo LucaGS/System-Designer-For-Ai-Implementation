@@ -110,7 +110,7 @@
         </li>
       {/each}
     </ul>
-    {#each [...result.notes, ...warnings] as note (note)}<p class="note">{note}</p>{/each}
+    {#each [...result.notes, ...warnings] as note, index (index)}<p class="note">{note}</p>{/each}
   {/if}
 </details>
 

@@ -179,9 +179,7 @@ impl<'a> Collector<'a> {
         }
         let mut bytes = Vec::with_capacity(size as usize);
         content.take(size).read_to_end(&mut bytes)?;
-        let text = String::from_utf8_lossy(&bytes);
-        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-        repo.files.insert(path, text.to_string());
+        repo.files.insert(path, decode(&bytes));
         Ok(())
     }
 
@@ -193,6 +191,24 @@ impl<'a> Collector<'a> {
             ));
         }
     }
+}
+
+/// Ältere PowerShell-Versionen schreiben Textdateien als UTF-16.
+fn decode(bytes: &[u8]) -> String {
+    let wide = |unit: fn([u8; 2]) -> u16| {
+        let (units, _) = bytes[2..].as_chunks::<2>();
+        String::from_utf16_lossy(&units.iter().map(|pair| unit(*pair)).collect::<Vec<_>>())
+    };
+    let text = match bytes {
+        [0xff, 0xfe, ..] => wide(u16::from_le_bytes),
+        [0xfe, 0xff, ..] => wide(u16::from_be_bytes),
+        _ => {
+            let text = String::from_utf8_lossy(bytes);
+            text.strip_prefix('\u{feff}').unwrap_or(&text).to_string()
+        }
+    };
+    // Postgres kann dieses Zeichen nicht speichern.
+    text.replace('\0', "")
 }
 
 /// Bricht ab, sobald das entpackte Archiv die Grenze überschreitet.
@@ -338,6 +354,18 @@ mod tests {
         ]);
         let repo = Repo::from_tar_gz("demo", &data[..], &Limits::default()).unwrap();
         assert_eq!(repo.files.keys().collect::<Vec<_>>(), ["app/main.py"]);
+    }
+
+    #[test]
+    fn reads_every_encoding_as_text() {
+        let wide = |mark: [u8; 2], unit: fn(u16) -> [u8; 2]| {
+            let units = "# Grüße".encode_utf16().flat_map(unit);
+            mark.into_iter().chain(units).collect::<Vec<_>>()
+        };
+        assert_eq!(decode(&wide([0xff, 0xfe], u16::to_le_bytes)), "# Grüße");
+        assert_eq!(decode(&wide([0xfe, 0xff], u16::to_be_bytes)), "# Grüße");
+        assert_eq!(decode("\u{feff}# Grüße\0".as_bytes()), "# Grüße");
+        assert_eq!(decode(b""), "");
     }
 
     #[test]

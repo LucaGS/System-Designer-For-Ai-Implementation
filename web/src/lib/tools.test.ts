@@ -102,6 +102,13 @@ test('parts that the import missed can be added as existing', () => {
   expect(checkDesign(design).filter(({ severity }) => severity === 'error')).toEqual([]);
 });
 
+test('a reference that is given twice is kept once', () => {
+  const { design } = build(emptyDesign('Notizen'), CALLS);
+  const id = design.questions[0]!.id;
+  const items = [{ id, question: 'Gibt es Konten?', resultsIn: ['DEC-1', 'DEC-1'] }];
+  expect(callTool(design, 'save_questions', { items }).design.questions[0]!.resultsIn).toEqual(['DEC-1']);
+});
+
 test('mistakes are explained', () => {
   const attempt = (name: string, args: unknown) => () => callTool(example, name, args);
   expect(attempt('save_relations', { items: [{ from: 'EL-1', to: 'Fehlt' }] })).toThrow('keinen Baustein „Fehlt“');

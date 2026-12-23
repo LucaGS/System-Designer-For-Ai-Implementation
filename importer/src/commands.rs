@@ -4,6 +4,7 @@
 //! aus harmlosen Zeichen und Skripte mit bekannten Namen, nie der Inhalt eines Skripts.
 
 use crate::design::Command;
+use crate::manifest::join;
 use crate::source::Repo;
 use crate::text::re;
 
@@ -171,14 +172,6 @@ fn script_runner(repo: &Repo, dir: &str, text: &str) -> &'static str {
         };
     }
     "npm run"
-}
-
-fn join(dir: &str, name: &str) -> String {
-    if dir.is_empty() {
-        name.into()
-    } else {
-        format!("{dir}/{name}")
-    }
 }
 
 fn is_solution(path: &str) -> bool {
