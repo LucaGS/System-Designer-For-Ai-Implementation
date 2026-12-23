@@ -10,6 +10,14 @@ export interface Mark {
 
 export const isDone = ({ status }: BuildTask) => status === 'reported' || status === 'accepted';
 
+/** Whether Claude Code would get a task now. The same as `next_task` in server/src/build.rs. */
+export const hasNext = (tasks: BuildTask[]) =>
+  tasks.some(
+    ({ status, waitsFor, questions }) =>
+      (status === 'working' || (status === 'open' && waitsFor.length === 0)) &&
+      questions.every(({ answer }) => answer !== null),
+  );
+
 export type Proof = 'failed' | 'passed' | 'skipped' | 'missing';
 
 /** A skipped test proves nothing, and one failed test outweighs all that pass. */

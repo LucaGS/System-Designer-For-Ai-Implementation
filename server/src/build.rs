@@ -113,6 +113,8 @@ pub struct Overview {
     released: Option<Released>,
     tests: Option<TestRun>,
     tasks: Vec<TaskState>,
+    /// Whether this user can start Claude Code on GitHub from the app.
+    can_start: bool,
 }
 
 #[derive(Serialize)]
@@ -187,13 +189,15 @@ pub async fn read(
     Extension(user): Extension<User>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Overview>, ApiError> {
-    sharing::require(&state, &user, id, Access::Viewer).await?;
+    let access = sharing::require(&state, &user, id, Access::Viewer).await?;
+    let can_start = state.actions.is_some() && user.is_admin && access >= Access::Editor;
     let mut db = state.pool.acquire().await?;
     let Some(release) = release(&mut db, id, false).await? else {
         return Ok(Json(Overview {
             released: None,
             tests: None,
             tasks: Vec::new(),
+            can_start,
         }));
     };
     let mut progress = progress(&mut db, id).await?;
@@ -251,6 +255,7 @@ pub async fn read(
                 }
             })
             .collect(),
+        can_start,
     }))
 }
 

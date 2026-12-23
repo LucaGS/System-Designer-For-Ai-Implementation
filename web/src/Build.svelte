@@ -9,6 +9,7 @@
   import { addQuestion, updateQuestion } from './lib/model';
   import { isDone, proofOf } from './lib/progress';
   import type { DesignStore } from './lib/store.svelte';
+  import StartRun from './StartRun.svelte';
 
   let { store, build: progress, onopen }: { store: DesignStore; build: BuildStore; onopen: (id: string) => void } = $props();
 
@@ -196,6 +197,10 @@
     {#if error}<p class="error" role="alert">{error}</p>{/if}
   </section>
 
+  {#if released?.own && build?.canStart}
+    <StartRun id={store.id} {tasks} suggested={repository} />
+  {/if}
+
   {#if released && !store.readonly}
     <details bind:open={() => opened.connect ?? tasks.every(({ status }) => status === 'open'), (open) => (opened.connect = open)}>
       <summary>Claude Code verbinden</summary>
@@ -233,7 +238,9 @@
         </li>
         <li>Gib Claude Code diesen Auftrag. {@render orderOf(buildOrder(location.origin))}</li>
         <li>
-          {#if repository}
+          {#if build?.canStart}
+            Klicke weiter oben auf „Claude starten“.
+          {:else if repository}
             <a href="{repository}/actions/workflows/{BUILD_WORKFLOW}" target="_blank" rel="noreferrer">Öffne den Ablauf auf GitHub</a>
             und klicke auf „Run workflow“.
           {:else}

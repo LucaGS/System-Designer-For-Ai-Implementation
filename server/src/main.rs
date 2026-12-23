@@ -7,7 +7,8 @@ use std::{
 
 use anyhow::Context;
 use server::{
-    AppState, Assistant, DEFAULT_GEMINI_MODEL, Engine, GEMINI_URL, ensure_admin_password, router,
+    Actions, AppState, Assistant, DEFAULT_GEMINI_MODEL, Engine, GEMINI_URL, GITHUB_URL,
+    ensure_admin_password, router,
 };
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use tokio::{net::TcpListener, signal, time::sleep};
@@ -49,7 +50,8 @@ async fn main() -> anyhow::Result<()> {
 
     let state = AppState::new(pool, secure_cookies, engine)
         .with_github_token(env::var("GITHUB_TOKEN").ok())
-        .with_assistant(assistant()?);
+        .with_assistant(assistant()?)
+        .with_actions(actions()?);
     let app = router(state, &web_dir);
     let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).await?;
     tracing::info!("listening on port {port}");
@@ -59,13 +61,24 @@ async fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
+fn setting(name: &str) -> Option<String> {
+    env::var(name).ok().filter(|value| !value.is_empty())
+}
+
+/// Without a token, Claude Code is started on GitHub itself.
+fn actions() -> anyhow::Result<Option<Actions>> {
+    let url = setting("GITHUB_API_URL").unwrap_or_else(|| GITHUB_URL.into());
+    setting("GITHUB_ACTIONS_TOKEN")
+        .map(|token| Actions::new(token, url))
+        .transpose()
+}
+
 /// Without an API key, everything but the AI works.
 fn assistant() -> anyhow::Result<Option<Assistant>> {
     let daily_limit = match env::var("AI_DAILY_LIMIT") {
         Ok(limit) => limit.parse().context("AI_DAILY_LIMIT is not a number")?,
         Err(_) => DEFAULT_AI_DAILY_LIMIT,
     };
-    let setting = |name| env::var(name).ok().filter(|value| !value.is_empty());
     let Some(key) = setting("GEMINI_API_KEY") else {
         tracing::info!("the AI is off because GEMINI_API_KEY is not set");
         return Ok(None);

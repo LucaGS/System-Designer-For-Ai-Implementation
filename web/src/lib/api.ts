@@ -113,6 +113,17 @@ export interface BuildState {
   /** The latest test run. */
   tests: { commit: string | null; branch: string | null; url: string | null; at: string } | null;
   tasks: BuildTask[];
+  /** Whether this user can start Claude Code on GitHub from the app. */
+  canStart: boolean;
+}
+
+/** A run of the workflow on GitHub that builds one task. */
+export interface Run {
+  id: number;
+  url: string;
+  /** `completed` when it has ended, anything else before. */
+  status: string;
+  conclusion: string | null;
 }
 
 /** What a key is for: changing designs, fetching the tasks of one or sending its test reports. */
@@ -249,6 +260,10 @@ export const api = {
     send<void>('PATCH', `/designs/${id}/build/tasks/${task}`, { status }),
   answer: (id: string, question: string, answer: string) =>
     send<void>('PUT', `/designs/${id}/build/questions/${question}`, { answer }),
+
+  latestRun: (id: string, repository: string) =>
+    send<Run | null>('GET', `/designs/${id}/build/run?${new URLSearchParams({ repository })}`),
+  startRun: (id: string, repository: string) => send<Run>('POST', `/designs/${id}/build/run`, { repository }),
 
   sharing: (id: string) => send<Sharing>('GET', `/designs/${id}/sharing`),
   share: (id: string, name: string, role: Role) =>

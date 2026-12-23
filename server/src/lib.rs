@@ -1,3 +1,4 @@
+mod actions;
 mod assist;
 mod auth;
 mod build;
@@ -31,6 +32,7 @@ use tower_http::{
     trace::TraceLayer,
 };
 
+pub use actions::{Actions, DEFAULT_URL as GITHUB_URL};
 pub use assist::Assistant;
 pub use auth::ensure_admin_password;
 pub use engine::Engine;
@@ -54,6 +56,7 @@ pub struct AppState {
     imports: Arc<Semaphore>,
     engine: Engine,
     assistant: Option<Assistant>,
+    actions: Option<Actions>,
 }
 
 impl AppState {
@@ -71,6 +74,7 @@ impl AppState {
             imports: Arc::new(Semaphore::new(MAX_IMPORTS)),
             engine,
             assistant: None,
+            actions: None,
         }
     }
 
@@ -81,6 +85,11 @@ impl AppState {
 
     pub fn with_assistant(mut self, assistant: Option<Assistant>) -> Self {
         self.assistant = assistant;
+        self
+    }
+
+    pub fn with_actions(mut self, actions: Option<Actions>) -> Self {
+        self.actions = actions;
         self
     }
 }
@@ -116,6 +125,10 @@ pub fn router(state: AppState, web_dir: &Path) -> Router {
         .route(
             "/designs/{id}/build",
             get(build::read).put(build::set_release),
+        )
+        .route(
+            "/designs/{id}/build/run",
+            get(actions::read).post(actions::start),
         )
         .route(
             "/designs/{id}/build/tasks/{task_id}",

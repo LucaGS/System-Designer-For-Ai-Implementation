@@ -30,14 +30,28 @@ Der Stand liegt in eigenen Tabellen und nicht im Entwurf. „Rückgängig“ im 
 
 ## Auf GitHub umsetzen lassen
 
-Statt auf dem eigenen Rechner kann Claude Code in GitHub Actions arbeiten. Unter „Auf GitHub umsetzen lassen“ stehen die Schritte zum Einrichten und danach der Link zum Starten.
+Statt auf dem eigenen Rechner kann Claude Code in GitHub Actions arbeiten. Unter „Auf GitHub umsetzen lassen“ stehen die Schritte zum Einrichten und danach der Link zum Starten. Ist der Server dafür eingerichtet, startet ein Knopf in der App den Lauf und zeigt, wie weit er ist.
 
 - Ein Lauf setzt genau eine Aufgabe um und öffnet einen Pull Request. Merged wird er vom Nutzer.
 - Solange der Pull Request einer Aufgabe offen ist, startet kein weiterer Lauf, weil die nächste Aufgabe deren Code braucht.
 - Rückfragen erscheinen wie sonst in der App. Nach der Antwort startet man den Ablauf noch einmal.
 - Der Ablauf braucht die Claude-App für GitHub. Mit dem Token, das GitHub Actions selbst vergibt, würden für den Pull Request keine Tests laufen.
-- Gestartet wird auf GitHub und nicht in der App. Für einen Knopf in der App bräuchte sie Schreibrechte im Repository.
 - Der Lauf bekommt den Schlüssel für Testergebnisse nicht. Dateien unter `.github/workflows` kann er nicht ändern, weil der Claude-App dieses Recht fehlt. Was die Tests prüfen, bestimmt er trotzdem selbst, deshalb gehören sie zur Durchsicht des Pull Requests.
+
+### Aus der App starten
+
+Dafür braucht der Server ein eigenes GitHub-Token:
+
+1. Auf GitHub ein [Token mit einzelnen Rechten](https://github.com/settings/personal-access-tokens/new) anlegen. Unter „Repository access“ „Only select repositories“ wählen und nur die gewünschten Repositories ankreuzen.
+2. Unter „Permissions“ für „Repositories“ das Recht „Actions“ auf „Read and write“ stellen. „Metadata“ kommt von selbst dazu, mehr ist nicht nötig.
+3. Das Token auf dem Server als `GITHUB_ACTIONS_TOKEN` eintragen.
+
+Danach steht unter „Umsetzung“ der Knopf „Claude starten“.
+
+- Das Token kann in den gewählten Repositories Abläufe starten, abbrechen und ihre Protokolle lesen. Dateien im Repository liest oder ändert es nicht. Den Code ändert weiterhin nur die Claude-App für GitHub. Die App startet damit nur den Ablauf `claude-umsetzung.yml` auf dem Standard-Branch.
+- Den Knopf sehen nur Admins, weil das Token dem Betreiber gehört. Sie müssen den Stand außerdem selbst freigegeben haben.
+- Läuft schon eine Aufgabe, startet kein zweiter Lauf.
+- Das Token steht nur in der Umgebung des Servers, nicht in der Datenbank. Ohne es bleibt der Start auf GitHub.
 
 ## Nachweise aus Tests
 
