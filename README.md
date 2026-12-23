@@ -47,6 +47,7 @@ Die App läuft dann auf http://localhost:8080. Melde dich als `admin` mit diesem
 | `DATABASE_URL` | Verbindung zu Postgres. Die Tabellen legt der Server beim Start an. |
 | `APP_PASSWORD` | Erstes Passwort des Kontos `admin`, mindestens 12 Zeichen. Nur nötig, solange kein Admin ein Passwort hat. |
 | `GITHUB_TOKEN` | Optional. Damit können Admins auch private Repositories importieren. Ein Token mit Lesezugriff auf die gewünschten Repositories genügt. |
+| `GITHUB_ACTIONS_TOKEN` | Optional. Damit können Admins Claude Code per Knopf [auf GitHub starten](docs/umsetzung.md#aus-der-app-starten). |
 | `GEMINI_API_KEY` | Optional. Schaltet die KI in der App ein. |
 | `GEMINI_MODEL` | Modell der KI, ohne Angabe `gemini-3.8-flash` |
 | `AI_DAILY_LIMIT` | KI-Anfragen je Konto in 24 Stunden, ohne Angabe 30 |

@@ -1,5 +1,6 @@
 // What a project needs on GitHub so that tests report to the app and Claude Code can work there.
 
+/** The server starts it, see server/src/actions.rs. */
 export const BUILD_WORKFLOW = 'claude-umsetzung.yml';
 export const BUILD_SECRET = 'SYSTEM_DESIGNER_BUILD_KEY';
 export const TEST_SECRET = 'SYSTEM_DESIGNER_KEY';

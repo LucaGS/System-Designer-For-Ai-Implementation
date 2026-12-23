@@ -6,12 +6,13 @@ use std::{
 use axum::{
     Json, Router,
     body::Body,
-    http::{Request, StatusCode, header},
+    extract::State,
+    http::{HeaderMap, Method, Request, StatusCode, Uri, header},
     routing::post,
 };
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
-use server::{AppState, Assistant, Engine, ensure_admin_password, router};
+use server::{Actions, AppState, Assistant, Engine, ensure_admin_password, router};
 use sqlx::PgPool;
 use tokio::net::TcpListener;
 use tower::ServiceExt;
@@ -1214,7 +1215,7 @@ async fn an_unfinished_design_cannot_be_released(pool: PgPool) {
     let (_, state) = client.send("GET", &format!("{design}/build"), None).await;
     assert_eq!(
         state,
-        json!({ "released": null, "tests": null, "tasks": [] })
+        json!({ "released": null, "tests": null, "canStart": false, "tasks": [] })
     );
 }
 
@@ -1352,4 +1353,136 @@ async fn old_designs_survive_every_migration(pool: PgPool) {
     for unchanged in ["requirements", "decisions", "questions", "tasks"] {
         assert_eq!(new[unchanged], old[unchanged]);
     }
+}
+
+/// Stands in for GitHub. Knows `luca/links` with the workflow and `luca/empty` without it.
+#[derive(Clone, Default)]
+struct FakeGitHub {
+    /// The status of the latest run.
+    run: Arc<Mutex<Option<&'static str>>>,
+    started: Arc<Mutex<Vec<Value>>>,
+}
+
+impl FakeGitHub {
+    async fn serve(&self) -> String {
+        let app = Router::new()
+            .fallback(Self::answer)
+            .with_state(self.clone());
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async { axum::serve(listener, app).await });
+        url
+    }
+
+    async fn answer(
+        State(github): State<Self>,
+        method: Method,
+        uri: Uri,
+        headers: HeaderMap,
+        body: String,
+    ) -> (StatusCode, Json<Value>) {
+        if headers[header::AUTHORIZATION] != "Bearer right" {
+            return (StatusCode::UNAUTHORIZED, Json(json!({})));
+        }
+        let workflow = "/actions/workflows/claude-umsetzung.yml";
+        let answer = match (method.as_str(), uri.path()) {
+            ("GET", "/repos/luca/links" | "/repos/luca/empty") => {
+                json!({ "default_branch": "trunk" })
+            }
+            ("GET", path) if path == format!("/repos/luca/links{workflow}/runs") => {
+                let runs: Vec<Value> = (github.run.lock().unwrap().iter())
+                    .map(|status| json!({ "id": 7, "html_url": "https://github.com/7", "status": status, "conclusion": null }))
+                    .collect();
+                json!({ "workflow_runs": runs })
+            }
+            ("POST", path) if path == format!("/repos/luca/links{workflow}/dispatches") => {
+                github
+                    .started
+                    .lock()
+                    .unwrap()
+                    .push(serde_json::from_str(&body).unwrap());
+                json!({ "workflow_run_id": 8, "run_url": "", "html_url": "https://github.com/8" })
+            }
+            _ => return (StatusCode::NOT_FOUND, Json(json!({}))),
+        };
+        (StatusCode::OK, Json(answer))
+    }
+}
+
+#[sqlx::test]
+async fn claude_is_started_on_github(pool: PgPool) {
+    ensure_admin_password(&pool, Some(PASSWORD)).await.unwrap();
+    let github = FakeGitHub::default();
+    let url = github.serve().await;
+    let connect = |token: &str| {
+        let actions = Actions::new(token.into(), url.clone()).unwrap();
+        let state = AppState::new(pool.clone(), true, engine()).with_actions(Some(actions));
+        router(state, Path::new("missing"))
+    };
+    let mut client = Client {
+        app: connect("right"),
+        cookie: String::new(),
+    };
+    assert_eq!(client.login(PASSWORD).await, StatusCode::NO_CONTENT);
+    let design = client.create_design().await;
+    let run = format!("{design}/build/run");
+    let on = |name: &str| Some(json!({ "repository": format!("https://github.com/luca/{name}") }));
+
+    let (_, error) = client.send("POST", &run, on("links")).await;
+    assert_eq!(error["error"]["code"], "nothing_released");
+    assert_eq!(release(&client, &design).await, StatusCode::NO_CONTENT);
+    let (_, state) = client.send("GET", &format!("{design}/build"), None).await;
+    assert_eq!(state["canStart"], true);
+
+    let latest = format!("{run}?repository=https://github.com/luca/links");
+    assert_eq!(
+        client.send("GET", &latest, None).await,
+        (StatusCode::OK, Value::Null)
+    );
+    let (status, started) = client.send("POST", &run, on("links")).await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    assert_eq!(started["id"], 8);
+    assert_eq!(started["url"], "https://github.com/8");
+    assert_eq!(
+        *github.started.lock().unwrap(),
+        [json!({ "ref": "trunk", "return_run_details": true })]
+    );
+
+    // A second click does not pay for a second run.
+    *github.run.lock().unwrap() = Some("in_progress");
+    let (_, running) = client.send("POST", &run, on("links")).await;
+    assert_eq!(running["id"], 7);
+    let (_, running) = client.send("GET", &latest, None).await;
+    assert_eq!(running["status"], "in_progress");
+    assert_eq!(github.started.lock().unwrap().len(), 1);
+
+    for (name, hint) in [("empty", "Ablauf fehlt"), ("other", "keinen Zugriff")] {
+        let (status, error) = client.send("POST", &run, on(name)).await;
+        assert_eq!(status, StatusCode::BAD_GATEWAY);
+        let message = error["error"]["message"].as_str().unwrap();
+        assert!(message.contains(hint), "{message}");
+    }
+    let elsewhere = Some(json!({ "repository": "https://example.com/luca/links" }));
+    assert_eq!(
+        client.status("POST", &run, elsewhere).await,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+
+    // The token belongs to whoever runs the app.
+    let friend = client.invite("Mira").await;
+    client.share(&design, "Mira", "manager").await;
+    assert_eq!(release(&friend, &design).await, StatusCode::NO_CONTENT);
+    assert_eq!(
+        friend.status("POST", &run, on("links")).await,
+        StatusCode::FORBIDDEN
+    );
+    let (_, state) = friend.send("GET", &format!("{design}/build"), None).await;
+    assert_eq!(state["canStart"], false);
+
+    client.app = connect("expired");
+    assert_eq!(release(&client, &design).await, StatusCode::NO_CONTENT);
+    let (_, error) = client.send("POST", &run, on("links")).await;
+    let message = error["error"]["message"].as_str().unwrap();
+    assert!(message.contains("GITHUB_ACTIONS_TOKEN"), "{message}");
+    assert_eq!(github.started.lock().unwrap().len(), 1);
 }

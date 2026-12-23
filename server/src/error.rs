@@ -25,6 +25,10 @@ pub enum ApiError {
     NotReleasable(String),
     /// Only the person who released a design answers questions about it.
     NotReleaser,
+    /// Claude Code only builds what the person who starts it has released.
+    NothingReleased,
+    /// GitHub did not do what the app asked for.
+    Github(&'static str),
     /// A test report that cannot be read.
     InvalidReport(String),
     Import(importer::github::Error),
@@ -133,6 +137,12 @@ impl ApiError {
                 "not_releaser",
                 "Rückfragen beantwortet nur, wer den Stand freigegeben hat.".into(),
             ),
+            Self::NothingReleased => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "nothing_released",
+                "Gib den Stand zuerst selbst frei.".into(),
+            ),
+            Self::Github(message) => (StatusCode::BAD_GATEWAY, "github_failed", message.into()),
             Self::InvalidReport(message) => {
                 (StatusCode::UNPROCESSABLE_ENTITY, "invalid_report", message)
             }
