@@ -408,6 +408,8 @@ pub struct Component {
     /// Pfad einer Schnittstelle → Dateien, in denen sie steht
     pub sources: BTreeMap<String, BTreeSet<String>>,
     pub entities: Vec<FoundEntity>,
+    /// Adresse einer Seite → Dateien, in denen sie steht
+    pub pages: BTreeMap<String, BTreeSet<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -607,6 +609,7 @@ pub fn scan(repo: &Repo, warnings: &mut Vec<String>) -> Inventory {
                 operations: Vec::new(),
                 sources: BTreeMap::new(),
                 entities: Vec::new(),
+                pages: BTreeMap::new(),
             });
         }
     }

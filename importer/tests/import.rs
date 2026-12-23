@@ -448,6 +448,39 @@ fn imports_python_routes() {
 }
 
 #[test]
+fn finds_pages_and_services_without_a_package() {
+    let (design, _) = import(&[
+        (
+            "web/package.json",
+            r#"{"devDependencies": {"@sveltejs/kit": "2"}}"#,
+        ),
+        ("web/src/routes/+page.svelte", "<h1>Hallo</h1>"),
+        ("web/src/routes/orders/[id]/+page.svelte", "<h1>Hallo</h1>"),
+        (
+            "web/src/lib/api.ts",
+            "export const load = () => fetch('https://api.my-shop.de/orders');",
+        ),
+        (
+            "server/package.json",
+            r#"{"dependencies": {"express": "5"}}"#,
+        ),
+        (
+            "server/src/index.js",
+            "app.get('/a', (req, res) => {});\nfetch(`https://api-free.deepl.com/v2/translate`);\nfetch('https://api.stripe.com/v1/charges');\n// fetch('https://api.old.com/')\nfetch('https://api.example.com/x');",
+        ),
+    ]);
+    let names = |kind: &str| -> Vec<&str> {
+        let elements = design["elements"].as_array().unwrap().iter();
+        elements
+            .filter(|element| element["kind"] == kind)
+            .map(|element| element["name"].as_str().unwrap())
+            .collect()
+    };
+    assert_eq!(names("module"), ["/", "/orders/{id}"]);
+    assert_eq!(names("external"), ["Stripe", "api-free.deepl.com"]);
+}
+
+#[test]
 fn imports_node_with_prisma() {
     let (design, warnings) = import(&[
         (

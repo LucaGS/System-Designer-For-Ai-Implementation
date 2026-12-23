@@ -22,14 +22,15 @@ flowchart LR
 | --- | --- |
 | Name und Ziel | Name des Repositories, erster Absatz der README |
 | Oberflächen und Dienste | `package.json`, `*.csproj`, `pom.xml`, `build.gradle`, `pyproject.toml`, `requirements.txt`, `composer.json`, `Cargo.toml`, `go.mod` |
-| Datenbanken und fremde Systeme | Bekannte Pakete, dazu Images aus Compose-Dateien |
+| Datenbanken und fremde Systeme | Bekannte Pakete und Images aus Compose-Dateien, bei Diensten auch Adressen wie `https://api.…` im Code |
+| Seiten einer Oberfläche | Dateinamen in SvelteKit, Next.js und Nuxt, vollständige Pfade in React Router und Vue Router |
 | Schnittstellen | Routen in ASP.NET Core, Spring, FastAPI, Flask, Symfony, Express, Fastify, Hono, Koa, NestJS und Axum |
 | Fachliche Objekte | EF Core, JPA, Doctrine, Prisma, sonst `CREATE TABLE` in SQL-Dateien |
 | Befehle | Skripte mit bekannten Namen aus `package.json` wie `check`, `test` und `dev`, dazu der übliche Testbefehl von Cargo, Go, Maven, Gradle, .NET, pytest und PHPUnit |
 | Aufrufe zwischen Bausteinen | Pfade im Code des einen, die zu Schnittstellen des anderen passen |
 | Offene Fragen | Alles, was der Code nicht beantwortet, zum Beispiel was als Nächstes gebaut werden soll |
 
-Datenobjekte liegen in ihrer Datenbank. Hat ein Dienst mehr als zwölf Schnittstellen, kommen sie nach dem ersten Teil ihres Pfades in Module, zum Beispiel alles unter `/api/trees` in `trees`.
+Datenobjekte liegen in ihrer Datenbank. Hat ein Dienst mehr als zwölf Schnittstellen, kommen sie nach dem ersten Teil ihres Pfades in Module, zum Beispiel alles unter `/api/trees` in `trees`. Jede Seite ist ein Modul ihrer Oberfläche, ab 13 Seiten werden sie genauso zusammengefasst.
 
 Anforderungen, Entscheidungen und Aufgaben bleiben leer. Sie stehen nicht im Code, und erfundene Angaben würden später als Vorgabe in den Prompts landen.
 
@@ -67,7 +68,9 @@ Teile, deren Aufgabe noch nicht umgesetzt ist, zählen nicht als Unterschied. Ei
 
 - Die Erkennung nutzt Muster statt vollständiger Parser. Ungewöhnlich geschriebener Code kann durchrutschen. Findet der Import bei einem Dienst gar keine Schnittstellen oder kein Datenmodell, steht das in den Hinweisen.
 - Noch nicht erkannt werden Routen in Django, Laravel, Next.js, SvelteKit und Go sowie Datenmodelle in SQLAlchemy, Django, TypeORM und Drizzle.
-- Fremde Systeme, die nur über ihre Adresse angesprochen werden, fehlen.
+- Fremde Systeme ohne bekanntes Paket findet der Import nur, wenn ihre Adresse mit `api` beginnt oder er sie kennt. In Oberflächen zählen nur bekannte Adressen, weil dort sonst oft der eigene Dienst steht.
+- Relative Pfade in React Router und Vue Router sowie Seiten in Angular, Remix und Astro fehlen.
+- Den [Vergleich mit dem Code](#code-und-entwurf-abgleichen) betreffen Seiten nicht.
 - Bei Axum fehlen Präfixe aus `nest`, wenn der eingebundene Router in einer anderen Funktion oder Datei steht.
 
 ## Benutzen

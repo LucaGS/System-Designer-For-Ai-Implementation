@@ -181,8 +181,34 @@ fn add_component(builder: &mut Builder, component: &Component) -> usize {
     let element = builder.element(kind, &component.name, description, component.files.clone());
     if component.kind == Kind::Service {
         add_operations(builder, element, component);
+    } else {
+        add_pages(builder, element, component);
     }
     element
+}
+
+/// Jede Seite wird ein Modul der Oberfläche. Viele kommen wie Schnittstellen nach dem
+/// ersten Teil ihres Pfades zusammen.
+fn add_pages(builder: &mut Builder, ui: usize, component: &Component) {
+    let grouped = component.pages.len() > MANY_OPERATIONS;
+    let mut modules: BTreeMap<String, (Vec<&str>, BTreeSet<String>)> = BTreeMap::new();
+    for (page, files) in &component.pages {
+        let name = match area(page) {
+            Some(area) if grouped => format!("/{area}"),
+            _ => page.clone(),
+        };
+        let (pages, sources) = modules.entry(name).or_default();
+        pages.push(page);
+        sources.extend(files.iter().cloned());
+    }
+    for (name, (pages, files)) in modules {
+        let description = match pages[..] {
+            [page] => format!("Seite unter `{page}`."),
+            _ => format!("Seiten unter `{}`.", pages.join("`, `")),
+        };
+        let module = builder.element(ElementKind::Module, &name, description, files);
+        builder.elements[module].parent = Some(builder.elements[ui].id.clone());
+    }
 }
 
 /// Viele Schnittstellen kommen nach dem ersten Teil ihres Pfades in Module, damit
