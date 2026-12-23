@@ -170,7 +170,7 @@ export function compare(design: Design, code: Design, tasks: BuildTask[] = []): 
     const options = design.elements.filter(({ id, kind }) => kind === element.kind && !used.has(id));
     const count = operationsIn(code, element.id).length;
     add({
-      key: `added:${element.kind}:${element.name}`,
+      key: `added:${element.id}`,
       type: 'added',
       title: name,
       detail: [
@@ -218,6 +218,7 @@ export function compare(design: Design, code: Design, tasks: BuildTask[] = []): 
       for (const { owner, operation } of theirs) {
         const route = routeOf(operation.name);
         if (!route || known.has(route)) continue;
+        known.add(route);
         const module = within(design, id).find((part) => part.kind === 'module' && simple(part.name) === simple(owner.name));
         add({
           key: `added:${id}:${route}`,
@@ -247,6 +248,7 @@ export function compare(design: Design, code: Design, tasks: BuildTask[] = []): 
       const known = new Set((element.fields ?? []).map((field) => simple(field.name)));
       for (const field of found.fields) {
         if (known.has(simple(field.name))) continue;
+        known.add(simple(field.name));
         add({
           key: `added:${id}:${field.name}`,
           type: 'added',

@@ -109,7 +109,7 @@
             {#each message.questions as { question, options = [] }, i (i)}
               <fieldset>
                 <legend>{question}</legend>
-                {#each options as option (option)}
+                {#each new Set(options) as option (option)}
                   <button
                     type="button"
                     class="button option"

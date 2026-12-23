@@ -693,7 +693,7 @@ fn is_deployed(repo: &Repo, dir: &str) -> bool {
     .any(|name| repo.get(&join(dir, name)).is_some())
 }
 
-fn join(dir: &str, name: &str) -> String {
+pub fn join(dir: &str, name: &str) -> String {
     if dir.is_empty() {
         name.into()
     } else {
