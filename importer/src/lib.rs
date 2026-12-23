@@ -5,6 +5,7 @@
 
 mod assemble;
 mod code;
+mod commands;
 pub mod design;
 pub mod github;
 mod manifest;

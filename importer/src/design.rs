@@ -34,8 +34,17 @@ pub struct Project {
     pub non_goals: Vec<String>,
     pub stack: Vec<String>,
     pub language: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<Command>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub repository: Option<Repository>,
+}
+
+/// Womit man die Software prüft oder startet.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Command {
+    pub name: String,
+    pub command: String,
 }
 
 #[derive(Debug, Clone, Serialize)]

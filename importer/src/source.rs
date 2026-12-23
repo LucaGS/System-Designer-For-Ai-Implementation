@@ -1,8 +1,9 @@
 //! Liest die auswertbaren Dateien eines Repositories in den Speicher.
 
+use crate::commands::is_mark;
 use crate::design::Repository;
 use flate2::read::GzDecoder;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read};
 use std::path::Path;
 
@@ -35,14 +36,22 @@ pub struct Repo {
     pub repository: Option<Repository>,
     /// Pfad relativ zur Wurzel, mit `/` getrennt.
     pub files: BTreeMap<String, String>,
+    /// Pfade von Dateien, deren Inhalt nicht zählt, etwa Lock-Dateien.
+    pub marks: BTreeSet<String>,
     pub warnings: Vec<String>,
 }
 
 impl Repo {
     /// Für Tests und für Quellen, die schon im Speicher liegen.
     pub fn from_files<'a>(name: &str, files: impl IntoIterator<Item = (&'a str, &'a str)>) -> Self {
+        let files: Vec<_> = files.into_iter().collect();
         Self {
             name: name.into(),
+            marks: files
+                .iter()
+                .filter(|(path, _)| is_mark(path))
+                .map(|(path, _)| path.to_string())
+                .collect(),
             files: files
                 .into_iter()
                 .filter(|(path, _)| is_relevant(path))
@@ -103,6 +112,8 @@ impl Repo {
                     if !is_skipped_dir(&entry.file_name().to_string_lossy()) {
                         pending.push((entry.path(), format!("{path}/")));
                     }
+                } else if kind.is_file() && is_mark(&path) {
+                    repo.marks.insert(path);
                 } else if kind.is_file() && is_relevant(&path) {
                     let mut file = std::fs::File::open(entry.path())?;
                     let size = file.metadata()?.len();
@@ -151,6 +162,10 @@ impl<'a> Collector<'a> {
         size: u64,
         content: &mut impl Read,
     ) -> io::Result<()> {
+        if is_mark(&path) {
+            repo.marks.insert(path);
+            return Ok(());
+        }
         if !is_relevant(&path) {
             return Ok(());
         }
