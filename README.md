@@ -1,8 +1,21 @@
 # System Designer for AI Implementation
 
-Web-App, mit der man Software als Diagramm entwirft und den Entwurf als `.md`-Dateien exportiert, die Claude Code Schritt für Schritt umsetzt. Jeder erzeugte Prompt verweist auf die Anforderungen, Bausteine und Entscheidungen, aus denen er entstanden ist.
+Web-App, mit der man Software als Diagramm entwirft und von Claude Code bauen lässt. Jede Aufgabe verweist auf die Anforderungen, Bausteine und Entscheidungen, aus denen sie entstanden ist.
 
-**Stand:** Alle drei Schritte des [Plans](docs/plan.md) sind gebaut: Diagramm-Editor, KI und Export.
+**Stand:** Alle vier Schritte des [Plans](docs/plan.md) sind gebaut: Entwurfsmodell, Diagramm-Editor, KI mit Export und die Begleitung der Umsetzung.
+
+## Von der Idee zur fertigen Software
+
+1. **Anlegen.** In der Entwurfsliste einen Namen eingeben oder ein [bestehendes Repository importieren](docs/github-import.md).
+2. **Regeln festlegen.** Unter „Regeln“ eigene `.md`-Dateien hinzufügen, zum Beispiel für Design oder Clean Code. Sie gelten für die KI und für Claude Code.
+3. **Entwerfen.** Unter „KI“ beschreiben, was entstehen soll, Rückfragen beantworten und die Vorschläge übernehmen. Oder selbst zeichnen: Ein Doppelklick auf einen Baustein öffnet sein Inneres.
+4. **Planen.** Unter „Plan“ stehen Anforderungen, Entscheidungen, Fragen und Aufgaben. Was noch fehlt, zeigt „Export“.
+5. **Umsetzen.** Unter „Umsetzung“ den Stand freigeben und den Befehl einmal im Projektordner ausführen. Danach genügt in Claude Code „Setze die nächste Aufgabe um.“
+6. **Prüfen.** Dort stehen auch Rückfragen, Ergebnisse, Tests und Abweichungen zwischen Code und Entwurf.
+
+Ohne Verbindung zur App geht es mit dem ZIP aus „Export“.
+
+## Dokumentation
 
 | Datei | Inhalt |
 | --- | --- |

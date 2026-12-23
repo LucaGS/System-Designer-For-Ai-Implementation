@@ -1,6 +1,7 @@
 <script lang="ts">
   import { SvelteFlowProvider } from '@xyflow/svelte';
   import { onDestroy, onMount, setContext, tick } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import type { StoredDesign } from './lib/api';
   import { Assistant } from './lib/assist.svelte';
   import { BuildStore } from './lib/build.svelte';
@@ -98,6 +99,9 @@
 
   // The chosen place can disappear, for example by deleting it. Then the nearest one around it opens.
   const place = $derived(chosen.findLast((candidate) => placeExists(design, candidate)) ?? CONTEXT);
+  const narrow = new MediaQuery('max-width: 60rem');
+  /** Next to the diagram the properties take turns with the AI. Elsewhere it is always there, if there is room. */
+  const showsAssistant = $derived(!store.readonly && (asking || (section !== 'DIAGRAM' && !narrow.current)));
   const path = $derived(pathTo(design, place));
   const level = $derived(levelOf(design, place));
   const detail = $derived(isDetail(design, place));
@@ -238,7 +242,7 @@
 <svelte:window onkeydown={handleKey} onbeforeunload={warnAboutUnsaved} onpopstate={followAddress} />
 <svelte:head><title>{design.project.name || 'Ohne Namen'} | System Designer</title></svelte:head>
 
-<div class={['editor', { plain: section === 'EXPORT' || section === 'BUILD', bare: store.readonly && section !== 'DIAGRAM' }]}>
+<div class={['editor', { plain: section === 'EXPORT' || section === 'BUILD', bare: store.readonly && section !== 'DIAGRAM', closed: section !== 'DIAGRAM' && !showsAssistant }]}>
   <header>
     {#if onclose}
       <button class="button quiet" onclick={close}>Alle Entwürfe</button>
@@ -288,8 +292,12 @@
       >
         {SAVE_TEXTS[store.saveState]}
       </span>
-      <button class="button" onclick={() => store.undo()} disabled={!store.canUndo}>Rückgängig</button>
-      <button class="button" onclick={() => store.redo()} disabled={!store.canRedo}>Wiederholen</button>
+      <button class="button" aria-label="Rückgängig" title="Rückgängig" onclick={() => store.undo()} disabled={!store.canUndo}>
+        <svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3 2.5 6.5 6 10M3 6.5h6.5a3.5 3.5 0 0 1 0 7H7" /></svg>
+      </button>
+      <button class="button" aria-label="Wiederholen" title="Wiederholen" onclick={() => store.redo()} disabled={!store.canRedo}>
+        <svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3 3.5 3.5L10 10m3-3.5H6.5a3.5 3.5 0 0 0 0 7H9" /></svg>
+      </button>
     {/if}
     {#if !store.readonly || design.rules?.length}
       <button class="button" onclick={() => (showingRules = true)}>
@@ -390,6 +398,11 @@
             am Rand des einen beginnst und zum anderen ziehst.
           {/if}
         </p>
+      {:else if place === CONTEXT && design.elements.length === 0 && !store.readonly}
+        <p class="empty start">
+          Beschreibe unter „KI“, was du bauen willst. Oder zeichne selbst: Ein Doppelklick auf
+          die Software öffnet ihr Inneres.
+        </p>
       {/if}
     {/if}
   </main>
@@ -400,12 +413,12 @@
         {#if section === 'DIAGRAM'}
           <button class="view" aria-pressed={!asking} onclick={() => (asking = false)}>Eigenschaften</button>
         {/if}
-        <button class="view" aria-pressed={asking || section !== 'DIAGRAM'} onclick={() => (asking = true)}>
+        <button class="view" aria-pressed={showsAssistant} onclick={() => (asking = section === 'DIAGRAM' || !asking)}>
           KI{assistant.busy ? ' arbeitet' : assistant.open ? ' (Vorschlag)' : ''}
         </button>
       </div>
     {/if}
-    {#if !store.readonly && (asking || section !== 'DIAGRAM')}
+    {#if showsAssistant}
       <div class="assistant">
         <AssistPanel
           {assistant}
@@ -542,6 +555,15 @@
     color: var(--mark);
   }
 
+  .arrow {
+    display: block;
+    width: 1rem;
+    height: 1.5em;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.5;
+  }
+
   .notice {
     grid-area: notice;
     display: flex;
@@ -639,6 +661,10 @@
     pointer-events: none;
   }
 
+  .start {
+    top: 1.5rem;
+  }
+
   .inspector {
     grid-area: inspector;
     display: flex;
@@ -679,6 +705,14 @@
         / minmax(0, 1fr);
     }
 
+    .closed {
+      grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+    }
+
+    .closed .inspector {
+      padding-bottom: 0;
+    }
+
     .palette {
       flex-direction: row;
       align-items: center;
@@ -709,8 +743,11 @@
     }
 
     nav {
-      flex-basis: 100%;
       order: 1;
+    }
+
+    .sections {
+      flex-basis: 100%;
     }
 
     .path,
@@ -723,9 +760,20 @@
       margin-left: auto;
     }
 
+    .tabs {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      margin: 0 -1rem;
+      padding: 0.4rem 0.4rem 0;
+      background: var(--sheet);
+    }
+
     .inspector {
       border-top: 1px solid var(--line);
       border-left: 0;
+      padding-top: 0;
+      scroll-padding-top: 3rem;
     }
   }
 </style>

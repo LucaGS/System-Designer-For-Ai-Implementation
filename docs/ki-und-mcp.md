@@ -22,6 +22,21 @@ Die KI arbeitet an einer Kopie. Danach zeigt der Editor alle Änderungen, und de
 - **Datenschutz:** Nachricht, Entwurf und Regeln gehen an Google. Ohne aktivierte Abrechnung [darf Google die Inhalte zur Verbesserung seiner Produkte nutzen](https://ai.google.dev/gemini-api/docs/pricing).
 - **Grenze:** Entwürfe über 400 KB lehnt die KI ab, weil jeder Schritt den ganzen Entwurf mitschickt.
 
+### Wenn die KI nicht antwortet
+
+Der Editor zeigt den Grund an, und die Nachricht bleibt im Eingabefeld stehen. Am Entwurf ändert sich dabei nichts, auch wenn die KI schon mehrere Schritte gemacht hatte.
+
+| Meldung | Was hilft |
+| --- | --- |
+| Der Schlüssel ist ungültig oder gesperrt | `GEMINI_API_KEY` auf dem Server prüfen |
+| Das Modell gibt es nicht | `GEMINI_MODEL` prüfen oder entfernen |
+| Das Kontingent ist ausgeschöpft | Später noch einmal versuchen oder bei Google die Abrechnung aktivieren |
+| Die KI ist nicht erreichbar | Gleich noch einmal versuchen. Die App hat es dann schon dreimal in zwölf Sekunden versucht, ebenso beim Kontingent. |
+| Die Anfrage wurde nicht angenommen | Der Grund steht im Protokoll des Servers |
+| Die Antwort wurde zu lang, oder die KI ist nicht fertig geworden | Einen kleineren Teil des Entwurfs bearbeiten lassen |
+| Die KI hat die Anfrage abgelehnt | Anders formulieren |
+| Keine verwendbare Antwort | Noch einmal versuchen |
+
 ## MCP-Server
 
 Der Server steht unter `/mcp` und spricht Streamable HTTP. Unter „Mein Konto“ erstellt man einen Schlüssel und bekommt den fertigen Befehl für Claude Code:
