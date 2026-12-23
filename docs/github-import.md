@@ -25,6 +25,7 @@ flowchart LR
 | Datenbanken und fremde Systeme | Bekannte Pakete, dazu Images aus Compose-Dateien |
 | Schnittstellen | Routen in ASP.NET Core, Spring, FastAPI, Flask, Symfony, Express, Fastify, Hono, Koa, NestJS und Axum |
 | Fachliche Objekte | EF Core, JPA, Doctrine, Prisma, sonst `CREATE TABLE` in SQL-Dateien |
+| Befehle | Skripte mit bekannten Namen aus `package.json` wie `check`, `test` und `dev`, dazu der übliche Testbefehl von Cargo, Go, Maven, Gradle, .NET, pytest und PHPUnit |
 | Aufrufe zwischen Bausteinen | Pfade im Code des einen, die zu Schnittstellen des anderen passen |
 | Offene Fragen | Alles, was der Code nicht beantwortet, zum Beispiel was als Nächstes gebaut werden soll |
 
@@ -59,6 +60,7 @@ Teile, deren Aufgabe noch nicht umgesetzt ist, zählen nicht als Unterschied. Ei
 - Der Code wird nur gelesen, nie ausgeführt und nie auf die Platte geschrieben.
 - Geladen wird nur von GitHub. Besitzer, Name und Branch werden geprüft, bevor sie in eine Adresse gelangen.
 - Es gelten Obergrenzen für Archivgröße, entpackte Größe, Anzahl und Größe der Dateien.
+- Befehle landen später in der `CLAUDE.md`. Aus dem Repository kommen dafür nur Ordnernamen aus harmlosen Zeichen und bekannte Skriptnamen, nie der Inhalt eines Skripts.
 - `.env`-Dateien werden nicht gelesen. Standardwerte aus dem Code übernimmt der Import nicht, weil sie Zugangsdaten enthalten können.
 
 ## Grenzen

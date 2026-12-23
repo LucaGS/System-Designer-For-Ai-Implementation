@@ -142,6 +142,7 @@ pub fn design(repo: &Repo, inventory: &Inventory, warnings: &mut Vec<String>) ->
             non_goals: Vec::new(),
             stack: stack(inventory),
             language: "de".into(),
+            commands: crate::commands::find(repo),
             repository: repo.repository.clone(),
         },
         requirements: Vec::new(),
